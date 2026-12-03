@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * ST712x TDDI touch controller (Tab5 ST7121 panel), I2C 0x55, 16-bit registers.
  * Register map from espressif/esp_lcd_touch_st7123 (Apache-2.0).
  * Coordinates are in the native panel frame (720 x 1280 portrait), identical to the

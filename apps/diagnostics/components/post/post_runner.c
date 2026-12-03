@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Deadline-enforced probe runner. A probe that hangs (e.g. on hardware that
  * is not fitted) is abandoned after its timeout; boot always proceeds.
  */

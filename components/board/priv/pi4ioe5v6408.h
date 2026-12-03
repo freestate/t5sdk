@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Minimal PI4IOE5V6408 8-bit I2C GPIO expander driver.
  *
  * All pin changes are read-modify-write on the live registers, so

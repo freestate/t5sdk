@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Touch-friendly POST inspector, three levels:
  *
  *   Overview : one tile per group (Core, Board, Display, IMU, Audio, Camera,

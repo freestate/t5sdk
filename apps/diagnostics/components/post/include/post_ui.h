@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Interaction interface between test actions and whatever UI shows them.
  *
  * Tests (components/tests) call only these functions; the UI (ui_status)

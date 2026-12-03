@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Classic 5x7 bitmap font, ASCII 0x20..0x7E.
  * Column-major, 5 bytes per glyph, bit 0 = top row (bit 7 used by descenders).
  */

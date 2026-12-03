@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * ST7121 MIPI-DSI bring-up (2 lanes, 720x1280 portrait, RGB565 DPI video mode).
  * Timings and init sequence follow the espressif/m5stack_tab5 BSP v1.3.4.
  */

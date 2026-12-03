@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * ESP32-C6 power-up: the only place that sequences the co-processor.
  *
  *   1. RESET (G15) driven low          C6 held in reset while its rail comes up

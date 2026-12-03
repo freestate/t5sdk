@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Camera > SC2356 (M5Stack name; 2 MP 1600x1200; Espressif driver: SC202CS, PID 0xEB52)
  *
  * Boot (no streaming): CAM_RST released, esp_video / sensor detected, chip ID read.

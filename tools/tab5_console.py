@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Akisa
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Drive the tm5os development console (CONFIG_TM5OS_DEBUG_CONSOLE) over USB-Serial-JTAG.
 
 Opening the port resets the Tab5; the script waits for "POST complete",

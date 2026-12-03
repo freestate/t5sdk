@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Placeholder for a hand-written camera stack (CSI + ISP via ESP-IDF drivers
  * esp_driver_cam / esp_driver_isp, SC202CS register tables). Every call
  * reports ESP_ERR_NOT_SUPPORTED until it is written.

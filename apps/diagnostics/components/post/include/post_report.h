@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * POST item registry.
  *
  * Every hardware subsystem is an ITEM inside a GROUP (e.g. Core > PSRAM).

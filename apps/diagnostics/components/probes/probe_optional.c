@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Removable hardware (microSD, Tab5 Keyboard, NP-F550 battery): the Tab5 works
  * without any of it. Absence is reported as NOT_FITTED and never fails boot.
  */

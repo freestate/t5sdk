@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * LVGL 9 port for the Tab5: partial rendering in the logical frame, PPA
  * rotate-copy into the panel frame buffer, touch + keyboard input devices,
  * optional IMU autorotate, own task and recursive lock.

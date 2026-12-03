@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * hello_lvgl — the smallest useful app on the Tab5 SDK.
  *
  *   tab5_init()        board, display, touch, IMU, Tab5 Keyboard, clock

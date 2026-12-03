@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * RX8130CE real-time clock (I2C 0x32). Stores UTC.
  * Register layout and init follow M5Stack's M5Tab5-Keyboard-UserDemo driver
  * (MIT): time 0x10..0x16 BCD, weekday one-hot (bit0 = Sunday),

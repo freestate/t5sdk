@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Audio backend: Espressif esp_codec_dev (same setup as the Tab5 BSP v1.3.4):
  * one I2S port in standard (Philips) mode, full duplex, P4 is I2S master,
  * ES8388 (0x10) as DAC, ES7210 (0x40) as ADC, both I2S slaves.

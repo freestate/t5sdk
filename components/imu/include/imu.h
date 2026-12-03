@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * BMI270 accelerometer (I2C 0x68 on the internal bus) and screen-orientation
  * detection for the Tab5.
  *

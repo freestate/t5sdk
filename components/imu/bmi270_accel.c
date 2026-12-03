@@ -1,3 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
 #include "imu.h"
 #include "board.h"
 #include "esp_log.h"

@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * IMU self-test: start the BMI270 accelerometer and check that the measured
  * gravity vector has a plausible magnitude (device at rest: ~1000 mg).
  */

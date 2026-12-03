@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Camera backend: Espressif esp_video + esp_cam_sensor (as in the Tab5 BSP v1.3.4).
  * SC202CS on MIPI-CSI (1-lane RAW8 1280x720 30 fps) -> P4 ISP -> RGB565,
  * V4L2-style API on /dev/video0. The sensor shares our internal I2C bus.

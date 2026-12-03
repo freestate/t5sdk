@@ -1,3 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/time.h>

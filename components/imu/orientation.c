@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Gravity-based orientation with debounce.
  *
  * The accelerometer reads about +1000 mg on the axis that points UP. Which

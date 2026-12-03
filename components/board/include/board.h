@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Board support layer for the M5Stack Tab5 POST firmware.
  *
  * All functions are bounded in time: every I2C access uses

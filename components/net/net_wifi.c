@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Wi-Fi station over the ESP32-C6 (esp_wifi_remote + esp_hosted 2.x, SDIO).
  */
 #include <stdio.h>

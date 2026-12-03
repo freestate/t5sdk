@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Development console on the USB-Serial-JTAG port (CONFIG_TM5OS_DEBUG_CONSOLE).
  * Polls the RX FIFO directly (no driver, so the log output path is untouched).
  *

@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Board state snapshot, taken at the end of boot (after the C6 probe), so the
  * tables show the final pin states:
  *   Board > IO expanders : pin table P0..P7 of both PI4IOE5V6408

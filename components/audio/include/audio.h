@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Audio abstraction for the Tab5: ES7210 microphones -> I2S RX,
  * I2S TX -> ES8388 DAC -> NS4150B speaker amp / headphone jack.
  * Mono, 16-bit, CONFIG_AUDIO_SAMPLE_RATE.

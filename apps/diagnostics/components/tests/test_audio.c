@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Audio > Record & play
  *
  * Boot (silent): audio_init() = I2S + ES8388 + ES7210 configured.

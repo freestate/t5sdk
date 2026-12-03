@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * tm5os — M5Stack Tab5 power-on self-test (POST)
  *
  * Boot order:
@@ -132,6 +136,7 @@ void app_main(void)
     ESP_LOGI(TAG, "=====================================================");
     ESP_LOGI(TAG, " %s %s  (ESP-IDF %s)", app->project_name, app->version, esp_get_idf_version());
     ESP_LOGI(TAG, " M5Stack Tab5 power-on self-test, built %s %s", app->date, app->time);
+    ESP_LOGI(TAG, " PolyForm Noncommercial 1.0.0 - licences: github.com/freestate/tm5os");
     ESP_LOGI(TAG, "=====================================================");
 
     /* NVS: persistent settings (e.g. camera white balance) */

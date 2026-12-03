@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * ST7121 MIPI-DSI panel of the Tab5 (720x1280 portrait, RGB565, DPI video mode),
  * double-buffered, backlight on G22. Hardware only: drawing lives in ui_status.
  * Expects the panel to have been reset via board_lcd_reset() already.

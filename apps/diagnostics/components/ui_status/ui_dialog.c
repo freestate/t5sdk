@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Modal dialogs + on-screen keyboard.
  *
  *   ui_status_choose() : list picker (rows >= 96 px, paging)

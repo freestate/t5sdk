@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * ESP32-C6 > Wi-Fi
  * Boot: only starts the net service (link to the C6, auto-connect, reconnect)
  * and returns at once; the service reports through on_net(), which also runs

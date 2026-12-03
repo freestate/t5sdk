@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Placeholder for hand-written ES8388 / ES7210 drivers (no managed components).
  * Select it in menuconfig to build without esp_codec_dev; every call reports
  * ESP_ERR_NOT_SUPPORTED until the drivers are written.

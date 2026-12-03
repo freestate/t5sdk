@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * INA226 power monitor (I2C 0x41). On the Tab5 it sits on the battery side
  * (Vbus = 2S pack voltage, 8.3 V when full; verified 2026-12-03) with a
  * 5 mOhm shunt (M5Tab5-UserDemo: shunt_ohms = 0.005).

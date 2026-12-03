@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Shared between status_screen.c (inspector) and ui_dialog.c (modal dialogs +
  * on-screen keyboard). Private to the ui_status component.
  */

@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Interactive hardware tests (buttons on item screens). Each init function is
  * a POST probe (run via post_run): it checks the hardware silently at boot and
  * registers the item's action buttons.

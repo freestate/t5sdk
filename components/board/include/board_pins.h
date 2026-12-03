@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * M5Stack Tab5 pin and address map (ESP32-P4 side).
  *
  * Sources: M5Stack Tab5 schematic and the espressif/m5stack_tab5 BSP v1.3.4

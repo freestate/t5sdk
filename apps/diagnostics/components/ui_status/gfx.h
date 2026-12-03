@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Tiny rotatable framebuffer renderer on top of the native portrait
  * (720x1280) DPI framebuffer. Private to ui_status.
  */

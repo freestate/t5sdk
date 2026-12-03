@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Tab5 Keyboard accessory (A164): I2C on G0 (SDA) / G1 (SCL), INT on G50.
  *
  * One task owns the keyboard bus: hot-plug detection, string-mode setup and

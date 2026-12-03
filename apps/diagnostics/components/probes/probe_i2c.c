@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Internal I2C bus census (G31 SDA / G32 SCL).
  *
  * Board > I2C bus      : every expected address (ACK check), full scan, unknown devices

@@ -82,7 +82,16 @@ accepts commands (`items`, `show`, `act`, `tap`, `tasks`, …), driven by `tools
   the I2C ISR — all transfers and recoveries are serialised.
 - The touch controller needs the full report read, or the finger never lifts.
 
-## License
+## Licence
 
-See `LICENSE`. Third-party parts (ST7121 init table, BMI270 config image, keyboard and RTC
-protocol notes) still need a NOTICE file — open item before the first release.
+tm5os is **source-available**, not open source: it is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE).
+
+- Free for personal, hobby, educational, research and non-profit use.
+- **Commercial use needs a separate licence** from the author: ask via
+  [GitHub issues](https://github.com/freestate/tm5os/issues).
+- Third-party parts keep their own licences (Apache-2.0, MIT, ESPRESSIF MIT): see
+  [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Ship it with every firmware you distribute.
+- Contributions: see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+Earlier versions were published under AGPL-3.0; copies obtained under that licence keep it.

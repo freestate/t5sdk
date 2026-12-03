@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * One-call bring-up of the M5Stack Tab5 in the verified order:
  *
  *   1. SDIO D3 released (esp_hosted's constructor drives it into the unpowered C6)

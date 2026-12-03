@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * System time: RX8130CE RTC (UTC) -> system clock at boot, NTP -> system
  * clock -> RTC once the network is up. Local time zone from Kconfig.
  */

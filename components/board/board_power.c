@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * IO-expander based rails, reset lines and the safe boot state.
  *
  * The expanders keep their registers across a P4 reset (esp_restart, panic,

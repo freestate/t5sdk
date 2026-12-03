@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Akisa
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Find an M5Stack Tab5 on any USB serial port and flash the latest stable
 # release of tm5os onto it.
 #

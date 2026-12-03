@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Internal I2C bus (G31 SDA / G32 SCL) with bounded transactions.
  */
 #include <string.h>

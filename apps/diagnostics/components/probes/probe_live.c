@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Live values: refreshed (~2 Hz) only while their item is open on screen.
  * Live hooks only update INFO facts (post_fact_live); checks and summaries stay
  * as POST recorded them, so a live value can never hide a boot-time result.

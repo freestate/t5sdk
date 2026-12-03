@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * ESP32-C6 co-processor probe.
  *
  *   1. hold C6 RESET (G15) low, enable WLAN_PWR_EN (0x44 E2.P0)

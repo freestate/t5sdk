@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Tab5 Keyboard driver. Protocol ("string mode", M5Stack M5Tab5-Keyboard-UserDemo, MIT):
  *   REG 0x10 = 2           string mode
  *   INT_STA 0x01 bit 2     characters pending; cleared by writing 0

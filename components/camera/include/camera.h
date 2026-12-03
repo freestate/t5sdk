@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
  * Camera abstraction for the Tab5: SC202CS sensor (I2C 0x36, chip ID 0xEB52;
  * M5Stack calls it SC2356) on MIPI-CSI, processed by the ESP32-P4 ISP into
  * RGB565 frames. CAM_RST is 0x43 E1.P6.
