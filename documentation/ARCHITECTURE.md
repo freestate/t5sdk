@@ -1,7 +1,7 @@
 # t5sdk — architecture
 
 How the SDK is put together, and why. Read this before you change a component or build on it.
-For the individual functions see each component's `README.md` (index: `API.md`, planned);
+For the individual functions see each component's `README.md` (index: [API.md](API.md));
 for pins and buses see [HARDWARE.md](HARDWARE.md).
 
 ## 1. Layers
