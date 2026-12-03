@@ -15,7 +15,7 @@ Status: in development on ESP-IDF **v5.4**. Arduino support is planned (see
 | `components/` | The SDK: one ESP-IDF component per subsystem, each with a `README.md` |
 | `apps/diagnostics/` | Self-test (POST) app: checks every chip and bus, touch UI with live values and test actions |
 | `examples/hello_lvgl/` | Minimal LVGL app: button, slider, text field (touch or Tab5 Keyboard), autorotate |
-| `documentation/` | User docs: [architecture](documentation/ARCHITECTURE.md), [API index](documentation/API.md), [hardware traps](documentation/HARDWARE_TRAPS.md), [hardware reference](documentation/HARDWARE.md) (pin map, verified status), [roadmap](documentation/ROADMAP.md) |
+| `documentation/` | User docs: [getting started](documentation/GETTING_STARTED.md), [architecture](documentation/ARCHITECTURE.md), [API index](documentation/API.md), [hardware traps](documentation/HARDWARE_TRAPS.md), [hardware reference](documentation/HARDWARE.md) (pin map, verified status), [roadmap](documentation/ROADMAP.md) |
 | `tools/` | `flash_stable.sh` (flash the latest release), `tab5_console.py` (drive the diagnostics console) |
 
 ## SDK components
@@ -35,6 +35,8 @@ Status: in development on ESP-IDF **v5.4**. Arduino support is planned (see
 | [`systime`](components/systime) | RTC ⇄ system clock ⇄ NTP |
 
 ## Quick start (ESP-IDF v5.4)
+
+Step by step, including your own app and troubleshooting: [documentation/GETTING_STARTED.md](documentation/GETTING_STARTED.md).
 
 ```sh
 . $IDF_PATH/export.sh
