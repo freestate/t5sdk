@@ -22,6 +22,8 @@ without a bound.
 | Get camera frames | `camera` | `camera_init()`, `camera_start()`, `camera_grab()` |
 | Connect to Wi-Fi | `net` | `net_service_start()` or `net_connect()` |
 | Get the correct time | `systime` | `systime_init()`, `systime_sync_ntp()` |
+| Store files (microSD, internal flash) | `storage` | `storage_sd_mount()`, `storage_flash_mount()`, then `fopen()` |
+| Initialise NVS | `storage` | `storage_nvs_init()` |
 | Switch a 5 V output (Grove, USB-A) | `board` | `board_rail_set()` |
 | Talk to a chip on the internal I2C bus | `board` | `board_i2c_read_reg()`, `board_i2c_write_reg()` |
 | Read battery voltage / current | `board` | `board_ina226_read()` |
@@ -115,6 +117,14 @@ Linking `net` adds esp_hosted to the app, which starts SDIO at boot — see
 | Sync | `systime_sync_ntp(timeout_ms)` |
 | Status | `systime_source()`, `systime_source_str()`, `systime_format_local()` |
 
+### `storage` — microSD, internal flash, NVS · [`storage.h`](../components/storage/include/storage.h) · [README](../components/storage/README.md)
+
+| Group | Functions |
+|---|---|
+| microSD (FAT) | `storage_sd_mount()`, `storage_sd_unmount()`, `storage_sd_mounted()`, `storage_sd_info()`, `storage_sd_check()` |
+| Internal flash (LittleFS) | `storage_flash_mount()`, `storage_flash_unmount()`, `storage_flash_mounted()`, `storage_flash_info()` |
+| NVS | `storage_nvs_init()` |
+
 ### `board` — board layer · [`board.h`](../components/board/include/board.h), [`board_pins.h`](../components/board/include/board_pins.h) · [README](../components/board/README.md)
 
 | Group | Functions |
@@ -125,6 +135,7 @@ Linking `net` adds esp_hosted to the app, which starts SDIO at boot — see
 | Rails | `board_rail_set(rail, owner, on)`, `board_rail_users()`, `board_rail_name()` |
 | Reset lines | `board_reset_line()`, `board_reset_asserted()`, `board_lcd_reset()` |
 | ESP32-C6 | `board_c6_early_pins()`, `board_c6_power_on()`, `board_c6_powered()`, `board_c6_release_reset()` |
+| SDMMC controller | `board_sdmmc_lock()`, `board_sdmmc_unlock()` |
 | Power monitor (INA226) | `board_ina226_init()`, `board_ina226_read()`, `board_ina226_id()` |
 | RTC (RX8130CE) | `board_rtc_status()`, `board_rtc_get_utc()`, `board_rtc_set_utc()` |
 | Pins and addresses | `board_pins.h`: `TAB5_I2C_*`, `TAB5_ADDR_*`, GPIO numbers |

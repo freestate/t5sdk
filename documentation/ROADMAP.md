@@ -50,7 +50,8 @@ configuration (and the Arduino core decides which one it supports).
 ### P5 — hardening and coverage
 - [ ] LVGL tearing: one frame buffer is drawn while it is scanned out → double buffering with rotation.
 - [ ] Open hardware verifications (see [HARDWARE.md § Missing test points](HARDWARE.md#4-missing-test-points)).
-- [ ] Missing peripherals: microSD filesystem, USB-A host, RS-485 (resolve the G19/G20 conflict),
+- [x] microSD (FAT) and internal flash (LittleFS): `storage` component.
+- [ ] Missing peripherals: USB-A host, RS-485 (resolve the G19/G20 conflict),
       Grove port, M5-Bus, gyroscope, BLE via the C6, C6 firmware update, SDIO back to 40 MHz,
       charger policy (QC, CHG_EN).
 - [ ] Power management: backlight dimming, light sleep, wake sources.
@@ -71,7 +72,7 @@ configuration (and the Arduino core decides which one it supports).
 - [ ] ESP Component Registry, semantic versioning, changelog.
 - [ ] CI: build all apps and examples for each supported IDF version.
 - [ ] Diagnostics release binaries (and possibly a web flasher).
-- [ ] More examples: `sd_files` (needs a microSD filesystem component). Done: `wifi_ntp`, `camera_view`, `audio_loop`.
+- [x] More examples: `wifi_ntp`, `camera_view`, `audio_loop`, `sd_files`.
 
 ### Open questions
 

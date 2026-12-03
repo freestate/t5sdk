@@ -52,7 +52,7 @@ A healthy Tab5 without the keyboard shows **19 OK, 0 WARN, 0 FAIL, 1 N/F**.
 | Group | Item | Checks |
 |---|---|---|
 | Core | SoC | ESP32-P4 revision, cores, clock; licence and notices |
-| Core | Flash | 16 MB, chip ID, partitions |
+| Core | Flash | 16 MB, chip ID, partitions, LittleFS on the `storage` partition (`/data`) |
 | Core | PSRAM | 32 MB present, write/read pattern test (4 MB) |
 | Board | I2C bus | Bus recovery if stuck, all expected chips answer (expanders, power monitor, RTC, touch, IMU, audio codecs) |
 | Board | IO expanders | Both expanders present, pin states, safe state applied |
@@ -67,7 +67,7 @@ A healthy Tab5 without the keyboard shows **19 OK, 0 WARN, 0 FAIL, 1 N/F**.
 | Camera | SC2356 | Sensor answers with its ID (camera released from reset) |
 | ESP32-C6 | ESP32-C6 | The Wi-Fi co-processor powers up and talks over SDIO |
 | ESP32-C6 | Wi-Fi | Link to the C6, saved network, connection, time from NTP |
-| Removable | microSD | Card present, size, bus speed |
+| Removable | microSD | Card mounted (FAT), size, free space, bus; buttons `Speed test` (4 MB write/read) and `Mount` (mount / unmount toggle) |
 | Removable | Keyboard | Tab5 Keyboard accessory on the expansion port (hot-plug) |
 | Removable | Battery | Battery present, voltage |
 

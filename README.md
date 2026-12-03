@@ -17,6 +17,7 @@ Status: in development on ESP-IDF **v5.5** (tested with v5.5.6, ESP32-P4 rev v1.
 | `examples/hello_lvgl/` | Minimal LVGL app: button, slider, text field (touch or Tab5 Keyboard), autorotate |
 | `examples/wifi_ntp/` | Wi-Fi through the ESP32-C6, NTP time, RTC (LVGL status page) |
 | `examples/camera_view/` | Camera live view drawn straight into the frame buffer (no LVGL) |
+| `examples/sd_files/` | Files on the microSD card (FAT) and the internal flash (LittleFS), card hot-plug |
 | `examples/audio_loop/` | Tone, record, play back: blocking audio in a worker task, LVGL buttons |
 | `documentation/` | User docs: [getting started](documentation/GETTING_STARTED.md), [how-to guides](documentation/howto/README.md), [diagnostics](documentation/DIAGNOSTICS.md), [architecture](documentation/ARCHITECTURE.md), [API index](documentation/API.md), [hardware traps](documentation/HARDWARE_TRAPS.md), [hardware reference](documentation/HARDWARE.md) (pin map, verified status), [roadmap](documentation/ROADMAP.md) |
 | `tools/` | `flash_stable.sh` (flash the latest release), `tab5_console.py` (drive the diagnostics console), `ci/check.py` (build, Kconfig, SPDX and docs checks; see [CONTRIBUTING.md](CONTRIBUTING.md)) |
@@ -36,6 +37,7 @@ Status: in development on ESP-IDF **v5.5** (tested with v5.5.6, ESP32-P4 rev v1.
 | [`camera`](components/camera) | SC202CS camera via esp_video, tuned ISP, white balance |
 | [`net`](components/net) | Wi-Fi over the ESP32-C6 (esp_hosted), background connect / reconnect |
 | [`systime`](components/systime) | RTC ⇄ system clock ⇄ NTP |
+| [`storage`](components/storage) | microSD (FAT), internal flash (LittleFS), NVS init |
 
 ## Quick start (ESP-IDF v5.5)
 

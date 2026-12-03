@@ -81,7 +81,7 @@ Bus scan at 400 kHz found: `0x10 0x28 0x32 0x36 0x40 0x41 0x43 0x44 0x55 0x68`.
   * `IO2`: `G14` — 🟡 configured as input, reads LOW after C6 boot; role (handshake/IRQ?) not verified
 
 * **microSD Card Slot**
-  * **SDIO Mode**: `DAT0` `G39`, `DAT1` `G40`, `DAT2` `G41`, `DAT3` `G42`, `CLK` `G43`, `CMD` `G44` — ✅ 4-bit, 64 GB card (`SR64G`) enumerated @ 20 MHz. IO domain powered by LDO_VO4
+  * **SDIO Mode**: `DAT0` `G39`, `DAT1` `G40`, `DAT2` `G41`, `DAT3` `G42`, `CLK` `G43`, `CMD` `G44` — ✅ 4-bit @ 20 MHz, 64 GB card (`SR64G`): FAT mount, write 4.5 MB/s / read 1.4 MB/s, unmount/remount while Wi-Fi (slot 1) stays connected. IO domain powered by LDO_VO4. No card-detect pin
   * **SPI Mode**: `MISO` `G39`, `CS` `G42`, `SCK` `G43`, `MOSI` `G44` — ⬜
 
 * **USB Interfaces**

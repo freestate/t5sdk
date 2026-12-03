@@ -14,7 +14,7 @@ for pins and buses see [HARDWARE.md](HARDWARE.md).
   │  tab5_lvgl    │  │ tab5   — tab5_init(): one-call bring-up                  │  convenience
   └──────┬────────┘  └───────────────────────────┬──────────────────────────────┘
          ▼                                       ▼
-  display · touch · kbd · imu · audio · camera · net · systime                     device drivers
+  display · touch · kbd · imu · audio · camera · net · systime · storage           device drivers
          │                                       │
          ▼                                       ▼
   board  — internal I2C bus + recovery, IO expanders, rails, reset lines,          board layer
@@ -45,6 +45,7 @@ for pins and buses see [HARDWARE.md](HARDWARE.md).
 | `camera` | — · board, nvs_flash, esp_video, esp_cam_sensor |
 | `net` | esp_wifi, esp_netif, esp_event · board, nvs_flash, esp_wifi_remote, esp_hosted |
 | `systime` | — · board, esp_netif, lwip |
+| `storage` | esp_driver_sdmmc, sdmmc, fatfs · board, nvs_flash, esp_partition, joltwallet/littlefs |
 | `tab5` | — · board, display, touch, imu, kbd, systime |
 | `tab5_lvgl` | lvgl, display · touch, kbd, imu |
 
@@ -85,6 +86,8 @@ Shared hardware has exactly one owner, and the owner is visible in the API.
 | Reset lines (LCD, TP, CAM) | `board` | `board_reset_line(line, asserted)` |
 | Keyboard bus (I2C1, G0/G1) | the `kbd` task | Characters through a queue: `kbd_read()` |
 | SDIO + C6 RESET | esp_hosted (after `board_c6_power_on()`) | `net_*()` or the standard `esp_wifi` API |
+| SDMMC controller (slot 0 microSD, slot 1 C6) | shared | Slot init/release under `board_sdmmc_lock()` (`storage`, `net`); each releases only its own slot |
+| VFS (`/sdcard`, `/data`) | `storage` | Standard C file I/O |
 | I2S | `audio` | `audio_read()` / `audio_write()` |
 | Frame buffers | `display` | `display_flip()`, `display_blit()`; LVGL through `tab5_lvgl` |
 
