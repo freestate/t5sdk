@@ -24,6 +24,7 @@ static const char *G = "Camera";
 static const char *N = "SC2356";            /* item created by the I2C census */
 
 #define LIVE_MAX_US  (5LL * 60 * 1000 * 1000)
+#define WB_MAX_US    (60LL * 1000 * 1000)   /* calibration gives up after 60 s */
 
 static void act_live(int it)
 {
@@ -134,13 +135,24 @@ static void act_wb(int it)
     float gr, gb, r = 0, g = 0, b = 0, ar = 0, ag = 0, ab = 0;
     camera_get_white_balance(&gr, &gb);
     bool done = false;
-    int avg_n = 0, settle = 4, step = 0;
+    int avg_n = 0, settle = 4, step = 0, fails = 0;
+    bool timed_out = false;
     char cap[96];
+    const int64_t t_end = esp_timer_get_time() + WB_MAX_US;
     while (step < 40 && !post_action_cancelled()) {
+        if (esp_timer_get_time() > t_end) {
+            timed_out = true;            /* no usable frames (dark / no white target) */
+            break;
+        }
         camera_frame_t f;
         if (camera_grab(&f, 1000) != ESP_OK) {
+            if (++fails > 10) {          /* camera not delivering: give up */
+                timed_out = true;
+                break;
+            }
             continue;
         }
+        fails = 0;
         centre_mean(&f, &r, &g, &b);
         snprintf(cap, sizeof(cap), "WB: fill centre with WHITE paper  R%.3f G%.3f B%.3f", r, g, b);
         ui_status_show_frame(f.pixels, f.width, f.height, cap);
@@ -177,6 +189,11 @@ static void act_wb(int it)
     ui_status_exclusive(false);
     if (post_action_cancelled()) {
         post_fact_live(it, "White balance", "cancelled, R %.2f B %.2f not saved", gr, gb);
+        return;
+    }
+    if (timed_out && step == 0) {
+        post_fact_live(it, "White balance", "no usable image (dark?), R %.2f B %.2f kept", gr, gb);
+        ESP_LOGW(TAG, "WB: no usable frames within the deadline, nothing changed");
         return;
     }
     esp_err_t e = camera_save_white_balance();

@@ -5,6 +5,7 @@
  *   items            list items with their actions
  *   act <item> <k>   start action k of item (instant actions run at once)
  *   tap <x> <y>      press + release at native panel coordinates
+ *   cancel           ask the running action to stop
  *   restart          esp_restart()
  */
 #include <stdio.h>
@@ -62,11 +63,14 @@ static void run(char *cmd)
         s_tap_y = atoi(argv[2]);
         ui_status_touch(true, s_tap_x, s_tap_y);
         ESP_LOGI(TAG, "tap %d,%d", s_tap_x, s_tap_y);
+    } else if (!strcmp(argv[0], "cancel")) {
+        post_action_cancel();
+        ESP_LOGI(TAG, "cancel requested");
     } else if (!strcmp(argv[0], "restart")) {
         ESP_LOGW(TAG, "restart requested");
         esp_restart();
     } else {
-        ESP_LOGW(TAG, "commands: items | act <item> <k> | tap <x> <y> | restart");
+        ESP_LOGW(TAG, "commands: items | act <item> <k> | cancel | tap <x> <y> | restart");
     }
 }
 

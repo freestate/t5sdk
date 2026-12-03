@@ -39,6 +39,7 @@ static int s_isp_fd = -1;
 static float s_wb_r = CONFIG_CAMERA_WB_RED_X1000 / 1000.0f;
 static float s_wb_b = CONFIG_CAMERA_WB_BLUE_X1000 / 1000.0f;
 static bool s_wb_cal;
+static int s_dq_timeout_ms;      /* current VIDIOC_S_DQBUF_TIMEOUT */
 
 static esp_err_t wb_apply(void)
 {
@@ -154,7 +155,9 @@ esp_err_t camera_init(void)
     }
     /* never block forever on a frame: matches POST's "no stall" rule */
     struct timeval to = { .tv_sec = 1, .tv_usec = 0 };
-    ioctl(s_fd, VIDIOC_S_DQBUF_TIMEOUT, &to);
+    if (ioctl(s_fd, VIDIOC_S_DQBUF_TIMEOUT, &to) == 0) {
+        s_dq_timeout_ms = 1000;
+    }
 
     s_isp_fd = open(ESP_VIDEO_ISP1_DEVICE_NAME, O_RDWR);
     if (s_isp_fd < 0) {
@@ -188,8 +191,9 @@ esp_err_t camera_start(void)
         for (int i = 0; i < NBUF; i++) {
             struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP, .index = i };
             ESP_RETURN_ON_FALSE(ioctl(s_fd, VIDIOC_QUERYBUF, &b) == 0, ESP_FAIL, TAG, "QUERYBUF");
-            s_buf[i] = mmap(NULL, b.length, PROT_READ | PROT_WRITE, MAP_SHARED, s_fd, b.m.offset);
-            ESP_RETURN_ON_FALSE(s_buf[i], ESP_FAIL, TAG, "mmap");
+            void *m = mmap(NULL, b.length, PROT_READ | PROT_WRITE, MAP_SHARED, s_fd, b.m.offset);
+            ESP_RETURN_ON_FALSE(m != MAP_FAILED && m, ESP_FAIL, TAG, "mmap");
+            s_buf[i] = m;
         }
         mapped = true;
     }
@@ -208,8 +212,16 @@ esp_err_t camera_start(void)
 
 esp_err_t camera_grab(camera_frame_t *f, int timeout_ms)
 {
-    (void)timeout_ms;   /* bounded by VIDIOC_S_DQBUF_TIMEOUT (1 s) */
     ESP_RETURN_ON_FALSE(s_streaming, ESP_ERR_INVALID_STATE, TAG, "not streaming");
+    if (timeout_ms <= 0) {
+        timeout_ms = 1;
+    }
+    if (timeout_ms != s_dq_timeout_ms) {      /* DQBUF never blocks longer than this */
+        struct timeval to = { .tv_sec = timeout_ms / 1000, .tv_usec = (timeout_ms % 1000) * 1000 };
+        if (ioctl(s_fd, VIDIOC_S_DQBUF_TIMEOUT, &to) == 0) {
+            s_dq_timeout_ms = timeout_ms;
+        }
+    }
     struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
     if (ioctl(s_fd, VIDIOC_DQBUF, &b) != 0) {
         return ESP_ERR_TIMEOUT;
