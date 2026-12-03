@@ -3,7 +3,8 @@
 #include <sys/time.h>
 #include "systime.h"
 #include "board.h"
-#include "net.h"
+#include "esp_netif_sntp.h"
+#include "freertos/FreeRTOS.h"
 #include "esp_log.h"
 #include "esp_check.h"
 
@@ -53,9 +54,25 @@ esp_err_t systime_init(void)
     return ESP_OK;
 }
 
+/* SNTP needs any network interface that is up (Wi-Fi via net, Ethernet, ...) */
+static esp_err_t sntp_sync(uint32_t timeout_ms)
+{
+    static bool inited;
+    if (!inited) {
+        esp_sntp_config_t c = ESP_NETIF_SNTP_DEFAULT_CONFIG(CONFIG_SYSTIME_NTP_SERVER);
+        ESP_RETURN_ON_ERROR(esp_netif_sntp_init(&c), TAG, "sntp init");
+        inited = true;
+    } else {
+        esp_netif_sntp_start();
+    }
+    esp_err_t e = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(timeout_ms));
+    ESP_LOGI(TAG, "SNTP sync: %s", esp_err_to_name(e));
+    return e;
+}
+
 esp_err_t systime_sync_ntp(uint32_t timeout_ms)
 {
-    ESP_RETURN_ON_ERROR(net_sntp_sync(timeout_ms), TAG, "NTP");
+    ESP_RETURN_ON_ERROR(sntp_sync(timeout_ms), TAG, "NTP");
     time_t now = time(NULL);
     struct tm utc;
     gmtime_r(&now, &utc);

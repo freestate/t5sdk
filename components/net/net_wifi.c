@@ -12,7 +12,6 @@
 #include "esp_wifi.h"
 #include "esp_hosted.h"
 #include "nvs.h"
-#include "esp_netif_sntp.h"
 #include "board.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -286,7 +285,10 @@ static void emit(net_event_t ev, esp_err_t err)
 static void service_task(void *arg)
 {
     s_state = NET_STARTING;
-    esp_err_t e = net_init(0);
+    esp_err_t e = board_c6_power_on();          /* idempotent; safe order RESET -> rail -> pull-ups */
+    if (e == ESP_OK) {
+        e = net_init(0);
+    }
     if (e != ESP_OK) {
         s_state = NET_LINK_FAILED;
         emit(NET_EV_LINK_FAIL, e);
@@ -378,17 +380,3 @@ void net_get_status(net_status_t *st)
     }
 }
 
-esp_err_t net_sntp_sync(uint32_t timeout_ms)
-{
-    static bool inited;
-    if (!inited) {
-        esp_sntp_config_t c = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-        ESP_RETURN_ON_ERROR(esp_netif_sntp_init(&c), TAG, "sntp init");
-        inited = true;
-    } else {
-        esp_netif_sntp_start();
-    }
-    esp_err_t e = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(timeout_ms));
-    ESP_LOGI(TAG, "SNTP sync: %s", esp_err_to_name(e));
-    return e;
-}

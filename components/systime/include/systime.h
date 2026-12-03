@@ -21,7 +21,7 @@ typedef enum {
 
 /** Set TZ and load the system clock from the RTC. ESP_ERR_INVALID_STATE if the RTC holds no valid time. */
 esp_err_t systime_init(void);
-/** NTP sync (needs a network connection), then write UTC to the RTC. Blocks up to timeout_ms. */
+/** NTP sync over any network interface that is up, then write UTC to the RTC. Blocks up to timeout_ms. */
 esp_err_t systime_sync_ntp(uint32_t timeout_ms);
 systime_source_t systime_source(void);
 const char *systime_source_str(systime_source_t s);

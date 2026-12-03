@@ -1,9 +1,15 @@
 # Tab5 diagnostics — power-on self-test (POST) app built on the tm5os SDK components
 cmake_minimum_required(VERSION 3.16)
 
-# SDK components (board, display, touch, kbd, imu, audio, camera, net, systime, tab5_lvgl)
-set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../components")
+# SDK components used by the diagnostics app (explicit list: each one brings its
+# managed dependencies into the build)
+set(SDK "${CMAKE_CURRENT_LIST_DIR}/../../components")
+set(EXTRA_COMPONENT_DIRS ${SDK}/board ${SDK}/display ${SDK}/touch ${SDK}/imu ${SDK}/kbd ${SDK}/systime
+                         ${SDK}/audio ${SDK}/camera ${SDK}/net)
 
 # PROJECT_VER comes from `git describe` (e.g. v0.1.0 on a release tag).
+# build only what main needs (otherwise every SDK component - and esp_hosted
+# with its boot-time constructor - would be linked into every app)
+set(COMPONENTS main)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(tm5os)

@@ -1,0 +1,41 @@
+/*
+ * One-call bring-up of the M5Stack Tab5 in the verified order:
+ *
+ *   1. SDIO D3 released (esp_hosted's constructor drives it into the unpowered C6)
+ *   2. internal I2C bus (stuck-bus recovery), IO expanders + safe pin state
+ *   3. panel / touch reset (LCD_RST low -> input + pull-up)
+ *   4. display (MIPI-DSI, frame buffers cleared, backlight)
+ *   5. touch, IMU, Tab5 Keyboard task, system clock from the RTC
+ *
+ * Wi-Fi is not started here: call net_service_start() (it powers the C6 itself).
+ * Audio and camera: audio_init(), camera_init() when needed.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    bool display;    /* panel + backlight (also resets the panel) */
+    bool touch;      /* ST7121 touch (needs the panel reset) */
+    bool keyboard;   /* Tab5 Keyboard accessory: hot-plug + typing via kbd_read() */
+    bool imu;        /* BMI270 accelerometer (orientation) */
+    bool systime;    /* time zone + system clock from the RTC */
+} tab5_config_t;
+
+#define TAB5_CONFIG_DEFAULT() { .display = true, .touch = true, .keyboard = true, .imu = true, .systime = true }
+
+/**
+ * Bring the board up. Fatal errors (I2C bus, expanders, display) are returned;
+ * optional parts (keyboard bus, IMU, RTC time) only log a warning.
+ * Call once, early in app_main. Not thread-safe.
+ */
+esp_err_t tab5_init(const tab5_config_t *cfg);
+
+#ifdef __cplusplus
+}
+#endif

@@ -7,4 +7,8 @@ menu "System time"
             The RTC always stores UTC; this only affects local-time display.
             Default: Europe/Berlin.
 
+    config SYSTIME_NTP_SERVER
+        string "NTP server"
+        default "pool.ntp.org"
+
 endmenu

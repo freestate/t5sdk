@@ -1,0 +1,7 @@
+menu "hello_lvgl"
+
+    config EXAMPLE_SELFTEST
+        bool "Self-test: tap the button and rotate once by itself (logs the results)"
+        default n
+
+endmenu
