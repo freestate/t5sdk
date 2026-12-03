@@ -1,0 +1,21 @@
+# --- Target -----------------------------------------------------------------
+CONFIG_IDF_TARGET="esp32p4"
+
+# --- Flash: 16 MB -----------------------------------------------------------
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# --- PSRAM: 32 MB AP HEX @ 200 MHz -----------------------------------------
+CONFIG_IDF_EXPERIMENTAL_FEATURES=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_200M=y
+# A missing/defective PSRAM must not abort boot: POST reports it as FAIL.
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# --- System -----------------------------------------------------------------
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_360=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_TIMESTAMP_SOURCE_SYSTEM=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y

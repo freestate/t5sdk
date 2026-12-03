@@ -1,0 +1,29 @@
+# ESP-IDF build output
+build/
+build-*/
+sdkconfig
+sdkconfig.old
+dependencies.lock
+managed_components/
+
+# Python / tooling caches
+__pycache__/
+*.pyc
+.cache/
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+
+# Logs / dumps
+*.log
+core.*
+
+# Local docs (not tracked for now)
+docs/
+
+# Device flash backups
+backup/

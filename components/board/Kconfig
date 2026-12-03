@@ -1,0 +1,44 @@
+menu "Tab5 POST: board"
+
+    config TAB5_I2C_FREQ_HZ
+        int "Internal I2C bus clock (Hz)"
+        default 400000
+        range 10000 1000000
+
+    config TAB5_I2C_XFER_TIMEOUT_MS
+        int "Per-transaction I2C timeout (ms)"
+        default 50
+        range 5 1000
+        help
+            Every I2C transaction is bounded by this timeout so that a
+            stuck or absent device never stalls boot.
+
+    config TAB5_LCD_RST_LOW_MS
+        int "LCD_RST low pulse width (ms)"
+        default 20
+        range 1 500
+
+    config TAB5_LCD_RST_SETTLE_MS
+        int "Settle time after LCD_RST release (ms)"
+        default 300
+        range 10 2000
+        help
+            The ST7121 TDDI touch controller (0x55) only answers after the
+            panel has left reset. The BSP waits 500 ms; 300 ms is usually enough.
+
+    choice TAB5_LCD_RST_DRIVE
+        prompt "LCD_RST (0x43 P4) drive mode while asserted"
+        default TAB5_LCD_RST_DRIVE_PUSH_PULL
+        help
+            How the PI4IOE5V6408 pin is driven while LCD_RST is held low.
+            In both modes the pin is released to input + pull-up when
+            de-asserted (never actively driven high), matching the M5Stack
+            BSP and keeping the shared I2C/rail stable.
+
+        config TAB5_LCD_RST_DRIVE_PUSH_PULL
+            bool "Push-pull low (output enabled, level 0)"
+        config TAB5_LCD_RST_DRIVE_OPEN_DRAIN
+            bool "Open-drain emulation (pull-up off, output 0, hi-Z off only while low)"
+    endchoice
+
+endmenu

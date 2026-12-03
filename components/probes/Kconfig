@@ -1,0 +1,37 @@
+menu "Tab5 POST: probes"
+
+    config POST_PSRAM_TEST_KB
+        int "PSRAM pattern test size (KiB)"
+        default 4096
+        range 64 30720
+
+    config POST_PROBE_TIMEOUT_MS
+        int "Default per-probe watchdog (ms)"
+        default 3000
+        range 100 30000
+        help
+            A probe that exceeds this deadline is reported as WARN/FAIL
+            (TIMEOUT) and boot continues; the probe task is abandoned.
+
+    config POST_C6_BOOT_WAIT_MS
+        int "Wait for ESP32-C6 boot after reset release (ms)"
+        default 600
+        range 0 5000
+
+    config POST_C6_SDIO_FREQ_KHZ
+        int "SDIO probe clock for the ESP32-C6 (kHz)"
+        default 20000
+        range 400 40000
+
+    config POST_KBD_I2C_ADDR
+        hex "Tab5 Keyboard I2C address (0 = accept any responder; A164 keyboard = 0x6D)"
+        default 0x0
+        range 0x0 0x77
+
+    config POST_BATT_PRESENT_MV
+        int "INA226 bus voltage above which a battery is considered present (mV)"
+        default 5600
+        help
+            Tab5 uses a 2S NP-F550 pack (nominal 7.4 V).
+
+endmenu
