@@ -254,6 +254,7 @@ esp_err_t display_blit(uint16_t *fb, display_orient_t o, const uint16_t *src, in
     if (o == DISPLAY_LANDSCAPE) { rot = PPA_SRM_ROTATION_ANGLE_90;  ox = y;           oy = PH - x - dw; }
     else                        { rot = PPA_SRM_ROTATION_ANGLE_180; ox = PW - x - dw; oy = PH - y - dh; }
 #else
+    (void)dw;                    /* without the 180 deg turn only the block height moves the origin */
     if (o == DISPLAY_LANDSCAPE) { rot = PPA_SRM_ROTATION_ANGLE_270; ox = PW - y - dh; oy = x; }
     else                        { rot = PPA_SRM_ROTATION_ANGLE_0;   ox = x;           oy = y; }
 #endif

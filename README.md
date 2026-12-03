@@ -19,7 +19,7 @@ Status: in development on ESP-IDF **v5.5** (tested with v5.5.6, ESP32-P4 rev v1.
 | `examples/camera_view/` | Camera live view drawn straight into the frame buffer (no LVGL) |
 | `examples/audio_loop/` | Tone, record, play back: blocking audio in a worker task, LVGL buttons |
 | `documentation/` | User docs: [getting started](documentation/GETTING_STARTED.md), [how-to guides](documentation/howto/README.md), [diagnostics](documentation/DIAGNOSTICS.md), [architecture](documentation/ARCHITECTURE.md), [API index](documentation/API.md), [hardware traps](documentation/HARDWARE_TRAPS.md), [hardware reference](documentation/HARDWARE.md) (pin map, verified status), [roadmap](documentation/ROADMAP.md) |
-| `tools/` | `flash_stable.sh` (flash the latest release), `tab5_console.py` (drive the diagnostics console) |
+| `tools/` | `flash_stable.sh` (flash the latest release), `tab5_console.py` (drive the diagnostics console), `ci/check.py` (build, Kconfig, SPDX and docs checks; see [CONTRIBUTING.md](CONTRIBUTING.md)) |
 
 ## SDK components
 

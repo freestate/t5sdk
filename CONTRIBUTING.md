@@ -26,3 +26,25 @@ Write "I agree to the CLA in CONTRIBUTING.md" in your first pull request.
   `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0`.
 - Code copied from elsewhere keeps its own SPDX header; add it to `THIRD_PARTY_NOTICES.md`.
 - Hardware claims: say whether they were verified on a real Tab5.
+
+## Checks before a pull request
+
+`tools/ci/check.py` runs every check that needs no hardware (ESP-IDF 5.5 exported):
+
+```sh
+. $IDF_PATH/export.sh
+tools/ci/check.py            # everything (builds take a few minutes)
+tools/ci/check.py spdx       # SPDX header in every source file
+tools/ci/check.py docs       # links and anchors in the Markdown docs
+tools/ci/check.py build --only diagnostics,hello_lvgl
+```
+
+The build check builds all apps and examples plus config variants (native audio/camera
+backends, `DISPLAY_LANDSCAPE_ROT180=n`) in `build-ci/`, each from its `sdkconfig.defaults`. It
+fails on a build error, an **unknown Kconfig symbol** (a renamed option is otherwise silently
+ignored), a compiler warning in our code, or a changed `dependencies.lock`. It also checks that
+`net` refuses to build with esp_hosted's auto-start on ([hardware trap #2](documentation/HARDWARE_TRAPS.md#2-the-c6-must-not-be-started-before-it-has-power-)).
+
+Hardware checks (on a Tab5) are separate: flash `apps/diagnostics` and expect the self-test
+result `OK 19 WARN 0 FAIL 0` (20 with the Tab5 Keyboard plugged in).
+
