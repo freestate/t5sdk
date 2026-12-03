@@ -15,4 +15,5 @@ In string mode the keyboard sends each key as a NUL-terminated string: one chara
 keys (Shift applied), the lower-case name for special keys (`backspace`, `del`, `esc`, `tab`, `up`
 verified on hardware), plus a modifier byte (1 Ctrl, 4 Alt, 5 Ctrl+Alt; Alt alone sends nothing).
 The driver maps the names to codes. Ctrl/Alt combinations and unknown names are dropped and logged
-(`kbd: ignored: ...`), never typed. Not seen yet: Enter, Down/Left/Right; INT behaviour on key presses.
+(`kbd: ignored: ...`), never typed. Typing incl. special keys verified by hand. Open: whether INT
+signals key presses (the task polls every `CONFIG_KBD_POLL_MS` while the keyboard is present).

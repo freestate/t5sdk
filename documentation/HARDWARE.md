@@ -103,7 +103,7 @@ Bus scan at 400 kHz found: `0x10 0x28 0x32 0x36 0x40 0x41 0x43 0x44 0x55 0x68`.
   * `SDA`: `G0` | `SCL`: `G1` — ✅ keyboard answers at I2C **`0x6D`** (separate bus, I2C1). Without the keyboard: idle HIGH, no responder
   * `INT`: `G50` — ✅ reads **LOW while the keyboard is connected**, HIGH when it is absent (internal pull-up)
   * Hot-plug — ✅ plug and unplug detected within ~1 s (kbd task: ACK check on 0x6D every second)
-  * Typing — ✅ "string mode" (REG 0x10 = 2, events at 0x40/0x50): each key a NUL-terminated string, printable keys as one character (Shift applied), special keys by lower-case name (`backspace`, `del`, `esc`, `tab`, `up` seen on hardware), modifier byte 1 Ctrl / 4 Alt / 5 Ctrl+Alt (Alt alone sends nothing). Enter, Down/Left/Right and INT on key presses — ⬜
+  * Typing — ✅ "string mode" (REG 0x10 = 2, events at 0x40/0x50): each key a NUL-terminated string, printable keys as one character (Shift applied), special keys by lower-case name (`backspace`, `del`, `esc`, `tab`, `up` seen on hardware), modifier byte 1 Ctrl / 4 Alt / 5 Ctrl+Alt (Alt alone sends nothing). Typing incl. special keys verified by hand 2026-12-03. Whether INT signals key presses (driver polls every 30 ms) — ⬜
 
 * **M5-Bus (Rear 30-Pin Header)** — ⬜
   * **SPI**: `MOSI` `G18`, `MISO` `G19`, `SCK` `G5`
@@ -150,4 +150,4 @@ What is still unverified, and what it takes to verify it.
 | Grove `G53/G54` | Loopback, or any Grove I2C unit |
 | M5-Bus SPI/UART/GPIO | Loopback jumpers on the rear header |
 | `PWROFF_PULSE` `E2.P4` | Only deliberately: pulsing it powers the device off |
-| Keyboard key events | Enter, Down/Left/Right names, Ctrl/Alt combinations, INT on key presses (Backspace, Del, Esc, Tab, Up verified) |
+| Keyboard INT on key presses | Watch Removable > Keyboard `INT (G50)` while typing: does it pulse? If yes, the driver can stop polling (optimisation only) |

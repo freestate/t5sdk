@@ -49,6 +49,5 @@ imu_orient_t o = imu_orientation_update(&changed);  // LANDSCAPE or PORTRAIT_CW;
 ```
 
 Touch is single-point and polled; the touch interrupt line is not used yet. The keyboard's
-special keys Backspace, Del, Esc, Tab and Up are verified on hardware; Enter and the other arrows not
-yet. Ctrl/Alt combinations are dropped
+special keys are verified on hardware. Ctrl/Alt combinations are dropped
 ([HARDWARE.md](../HARDWARE.md)).
