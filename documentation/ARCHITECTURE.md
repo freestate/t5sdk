@@ -74,6 +74,20 @@ Not started by `tab5_init()`, on purpose:
 
 Fatal errors (I2C bus, expanders, display) are returned from `tab5_init()`; the app decides.
 
+`tab5_init()` logs one line per step, numbered as in the table, with its result and duration,
+then the total:
+
+```
+I tab5: [3] IO expanders + safe state: ok (14 ms)
+E tab5: [5] display: FAILED ESP_ERR_TIMEOUT (1003 ms)
+W tab5: [6] IMU: ESP_ERR_NOT_FOUND (2 ms), continuing
+I tab5: board up in 412 ms: display 1, touch 1, imu 1, keyboard 1
+```
+
+Step 3 also logs the expander registers before and after the safe state, and names every
+output it could not set (`safe state: E1.P1 SPK_EN -> LOW failed: …`) or had to skip because
+its expander is absent.
+
 ## 3. Ownership
 
 Shared hardware has exactly one owner, and the owner is visible in the API.

@@ -222,25 +222,61 @@ esp_err_t board_lcd_reset(void)
  *   E2.P3 USB5V_EN   out LOW  USB-A VBUS off
  * LCD_RST / TP_RST are handled by board_lcd_reset() right after this.
  */
+static const struct {
+    uint8_t chip;        /* 1 = E1 (0x43), 2 = E2 (0x44) */
+    uint8_t pin;
+    uint8_t level;
+    const char *what;    /* for the log */
+} k_safe[] = {
+    { 1, IOX1_P_RF_SWITCH,   0, "internal antenna" },
+    { 1, IOX1_P_SPK_EN,      0, "SPK off" },
+    { 1, IOX1_P_CAM_RST,     0, "CAM in reset" },
+    { 1, IOX1_P_EXT5V_EN,    1, "EXT5V on" },
+    { 2, IOX2_P_WLAN_PWR_EN, 0, "WLAN off" },
+    { 2, IOX2_P_USB5V_EN,    0, "USB5V off" },
+};
+
+/*
+ * Every rule is attempted; each failed write and each pin skipped because its
+ * expander is absent gets its own log line. Returns the first write error.
+ */
 static esp_err_t apply_safe_state(void)
 {
-    esp_err_t first = ESP_OK, e;
-#define SAFE(expr) do { if ((e = (expr)) != ESP_OK && first == ESP_OK) { first = e; } } while (0)
+    esp_err_t first = ESP_OK;
+    int set = 0, failed = 0, skipped = 0;
+    for (size_t i = 0; i < sizeof(k_safe) / sizeof(k_safe[0]); i++) {
+        pi4ioe_t *d = iox(k_safe[i].chip);
+        const char *pin = board_iox_pin_name(k_safe[i].chip, k_safe[i].pin);
+        if (!d->present) {
+            ESP_LOGW(TAG, "safe state: E%d.P%d %s not set (expander 0x%02X absent): %s NOT guaranteed",
+                     k_safe[i].chip, k_safe[i].pin, pin, k_safe[i].chip == 1 ? TAB5_ADDR_IOX1 : TAB5_ADDR_IOX2,
+                     k_safe[i].what);
+            skipped++;
+            continue;
+        }
+        esp_err_t e = pi4ioe_set_output(d, k_safe[i].pin, k_safe[i].level);
+        if (e != ESP_OK) {
+            ESP_LOGE(TAG, "safe state: E%d.P%d %s -> %s failed: %s (%s NOT guaranteed)", k_safe[i].chip,
+                     k_safe[i].pin, pin, k_safe[i].level ? "HIGH" : "LOW", esp_err_to_name(e), k_safe[i].what);
+            if (first == ESP_OK) {
+                first = e;
+            }
+            failed++;
+        } else {
+            set++;
+        }
+    }
+    /* bookkeeping as before: the state the owners will see */
     if (s_iox[0].present) {
-        SAFE(pi4ioe_set_output(&s_iox[0], IOX1_P_RF_SWITCH, 0));
-        SAFE(pi4ioe_set_output(&s_iox[0], IOX1_P_SPK_EN, 0));
-        SAFE(pi4ioe_set_output(&s_iox[0], IOX1_P_CAM_RST, 0));
         s_rst_asserted[BOARD_RST_CAM] = true;
-        SAFE(pi4ioe_set_output(&s_iox[0], IOX1_P_EXT5V_EN, 1));
         s_owner[BOARD_RAIL_EXT5V][0] = "board";
     }
-    if (s_iox[1].present) {
-        SAFE(pi4ioe_set_output(&s_iox[1], IOX2_P_WLAN_PWR_EN, 0));
-        SAFE(pi4ioe_set_output(&s_iox[1], IOX2_P_USB5V_EN, 0));
+    if (failed == 0 && skipped == 0) {
+        ESP_LOGI(TAG, "safe state: SPK off, CAM in reset, WLAN off, USB5V off, EXT5V on, internal antenna");
+    } else {
+        ESP_LOGW(TAG, "safe state: %d of %d outputs set, %d failed, %d skipped",
+                 set, (int)(sizeof(k_safe) / sizeof(k_safe[0])), failed, skipped);
     }
-#undef SAFE
-    ESP_LOGI(TAG, "safe state: SPK off, CAM in reset, WLAN off, USB5V off, EXT5V on, internal antenna%s",
-             first == ESP_OK ? "" : " (with errors)");
     return first;
 }
 
