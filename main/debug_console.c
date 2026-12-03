@@ -6,6 +6,8 @@
  *   show <item>      print an item's facts
  *   act <item> <k>   start action k of item (instant actions run at once)
  *   tap <x> <y>      press + release at native panel coordinates
+ *   rot l|p          landscape / portrait (until the IMU sees a turn)
+ *   bench            time a footer update and a full render
  *   cancel           ask the running action to stop
  *   netdrop          force a Wi-Fi disconnect (tests auto-reconnect)
  *   restart          esp_restart()
@@ -21,6 +23,7 @@
 #include "ui_status.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "hal/usb_serial_jtag_ll.h"
 
@@ -76,6 +79,20 @@ static void run(char *cmd)
         ESP_LOGI(TAG, "tap %d,%d", s_tap_x, s_tap_y);
     } else if (!strcmp(argv[0], "netdrop")) {
         ESP_LOGW(TAG, "forcing a Wi-Fi disconnect: %s", esp_err_to_name(esp_wifi_disconnect()));
+    } else if (!strcmp(argv[0], "bench")) {
+        int64_t t0 = esp_timer_get_time();
+        for (int i = 0; i < 20; i++) {
+            ui_status_tick();             /* footer redraw + flush (partial update) */
+        }
+        int64_t t1 = esp_timer_get_time();
+        for (int i = 0; i < 5; i++) {
+            ui_status_render();           /* full redraw, double-buffered */
+        }
+        int64_t t2 = esp_timer_get_time();
+        ESP_LOGI(TAG, "bench: footer update %lld us, full render %lld us", (t1 - t0) / 20, (t2 - t1) / 5);
+    } else if (!strcmp(argv[0], "rot") && argc == 2) {
+        ui_status_set_portrait(argv[1][0] == 'p');   /* autorotate overrides it on the next turn */
+        ESP_LOGI(TAG, "rotation: %s", argv[1][0] == 'p' ? "portrait" : "landscape");
     } else if (!strcmp(argv[0], "cancel")) {
         post_action_cancel();
         ESP_LOGI(TAG, "cancel requested");
@@ -83,7 +100,7 @@ static void run(char *cmd)
         ESP_LOGW(TAG, "restart requested");
         esp_restart();
     } else {
-        ESP_LOGW(TAG, "commands: items | show <item> | act <item> <k> | cancel | netdrop | tap <x> <y> | restart");
+        ESP_LOGW(TAG, "commands: items | show <item> | act <item> <k> | rot l|p | bench | cancel | netdrop | tap <x> <y> | restart");
     }
 }
 

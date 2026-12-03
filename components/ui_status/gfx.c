@@ -1,3 +1,4 @@
+#include <stdint.h>
 #include <string.h>
 #include "gfx.h"
 #include "font5x7.h"
@@ -12,6 +13,22 @@ static int s_front;               /* index of the visible buffer */
 static bool s_in_frame;
 static gfx_flip_fn s_flip;
 static int s_pw, s_ph;
+
+/* physical rows written since the last gfx_flush() (inclusive). fill_rect and
+ * blit_scaled are the only CPU writers of the framebuffer (the PPA bypasses the cache). */
+static int s_dirty_y0 = INT32_MAX, s_dirty_y1 = -1;
+
+static inline void dirty_rows(int y0, int y1)
+{
+    if (y0 < s_dirty_y0) { s_dirty_y0 = y0; }
+    if (y1 > s_dirty_y1) { s_dirty_y1 = y1; }
+}
+
+static inline void dirty_clear(void)
+{
+    s_dirty_y0 = INT32_MAX;
+    s_dirty_y1 = -1;
+}
 
 void gfx_bind(uint16_t *fb0, uint16_t *fb1, int phys_w, int phys_h, gfx_flip_fn flip)
 {
@@ -40,6 +57,7 @@ void gfx_end_frame(void)
     }
     s_in_frame = false;
     s_flip(s_fb);                         /* cache write-back + switch at next vsync */
+    dirty_clear();                        /* the whole buffer went out with the flip */
     s_front = !s_front;                   /* s_fb is the visible buffer now */
 }
 
@@ -125,6 +143,7 @@ void gfx_fill_rect(int x, int y, int w, int h, uint16_t c)
     map(x + w - 1, y + h - 1, &bx, &by);
     int x0 = ax < bx ? ax : bx, x1 = ax < bx ? bx : ax;
     int y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
+    dirty_rows(y0, y1);
     for (int py = y0; py <= y1; py++) {
         uint16_t *row = s_fb + (size_t)py * s_pw;
         for (int px = x0; px <= x1; px++) {
@@ -144,6 +163,7 @@ void gfx_blit_scaled(const uint16_t *src, int sw, int sh, int dx, int dy, int dw
     int x0 = ax < bx ? ax : bx, x1 = ax < bx ? bx : ax;
     int y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
     const uint32_t fx = ((uint32_t)sw << 16) / dw, fy = ((uint32_t)sh << 16) / dh;
+    dirty_rows(y0, y1);
     /* walk the framebuffer row by row (sequential writes), fetch via inverse mapping */
     for (int py = y0; py <= y1; py++) {
         uint16_t *row = s_fb + (size_t)py * s_pw;
@@ -206,10 +226,17 @@ static void glyph(int x, int y, int s, uint16_t fg, char ch)
     const uint8_t *g = font5x7[ch - FONT5X7_FIRST];
     for (int col = 0; col < 5; col++) {
         uint8_t bits = g[col];
-        for (int row = 0; row < 8; row++) {
-            if (bits & (1u << row)) {
-                gfx_fill_rect(x + col * s, y + row * s, s, s, fg);
+        for (int row = 0; row < 8;) {     /* one rectangle per vertical run of set pixels */
+            if (!(bits & (1u << row))) {
+                row++;
+                continue;
             }
+            int end = row;
+            while (end < 8 && (bits & (1u << end))) {
+                end++;
+            }
+            gfx_fill_rect(x + col * s, y + row * s, s, (end - row) * s, fg);
+            row = end;
         }
     }
 }
@@ -243,7 +270,15 @@ int gfx_text_width(int s, const char *str)
 
 void gfx_flush(void)
 {
-    if (s_fb) {
-        esp_cache_msync(s_fb, (size_t)s_pw * s_ph * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    if (!s_fb || s_dirty_y1 < s_dirty_y0) {
+        dirty_clear();
+        return;
     }
+    /* One contiguous range of whole rows. Landscape UI rows map to portrait
+     * columns, so the gain is in portrait (footer 4.2 -> 2.2 ms). Per-row
+     * segments for narrow areas were measured slower (8.8 ms: msync overhead). */
+    const size_t row = (size_t)s_pw * 2;
+    esp_cache_msync((uint8_t *)s_fb + (size_t)s_dirty_y0 * row, (size_t)(s_dirty_y1 - s_dirty_y0 + 1) * row,
+                    ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    dirty_clear();
 }
