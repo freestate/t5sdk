@@ -12,6 +12,7 @@ every firmware binary built from this repository. Versions are those pinned in
 | `components/display/st7121_init.h` | `espressif/m5stack_tab5` BSP v1.3.4, `priv_include/disp_init_data_st7121.h` (verbatim) | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
 | `components/imu/bmi270_config.h` | `espressif/bmi270` v1.1.0, `include_priv/bmi270_priv.h` (verbatim) | Apache-2.0 | Espressif Systems (Shanghai) CO LTD. The configuration image itself originates from Bosch Sensortec GmbH (BMI270 Sensor API) |
 | `components/camera/ipa/sc202cs_tab5.json` | `espressif/esp_cam_sensor` 2.7.0, `sensors/sc202cs/cfg/sc202cs_default.json` (modified: AWB removed, CCM fixed) | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
+| `apps/diagnostics/components/ui_status/fonts/NordwandMono-Medium.woff`, `font_nordwand.h` (bitmaps generated from it) | Nordwand Mono, https://github.com/tywr/Nordwand-Mono (Medium weight; rendered to 4-bit bitmaps by `fonts/fontgen.py`) | MIT | Tanguy VIVIER |
 
 Register layouts and protocols of the RX8130CE RTC and the Tab5 Keyboard (string mode)
 were taken from M5Stack's M5Tab5-UserDemo / M5Tab5-Keyboard-UserDemo (MIT); no code was copied.
@@ -262,6 +263,32 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## MIT License (Nordwand Mono)
+
+```
+MIT License
+
+Copyright (c) 2026 Tanguy VIVIER
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## ESPRESSIF MIT License (esp_video, esp_ipa)

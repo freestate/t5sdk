@@ -42,7 +42,9 @@ int gfx_h(void);
 void gfx_from_native(int px, int py, int *x, int *y);
 
 void gfx_fill_rect(int x, int y, int w, int h, uint16_t c);
-/* Draw text with the 5x7 font scaled by `s` (advance 6*s px). Returns end x. */
+/* Draw text at scale `s` (advance 6*s px, capitals 7*s px tall, baseline at y + 7*s).
+ * s = 2..5: Nordwand Mono Medium, anti-aliased (descenders reach below the baseline);
+ * other scales: the 5x7 bitmap font. Returns end x. */
 int gfx_text(int x, int y, int s, uint16_t fg, const char *str);
 /* Like gfx_text but clipped to max_chars (adds '~' when truncated). */
 int gfx_text_n(int x, int y, int s, uint16_t fg, const char *str, int max_chars);

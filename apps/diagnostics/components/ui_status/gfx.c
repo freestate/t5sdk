@@ -6,6 +6,7 @@
 #include <string.h>
 #include "gfx.h"
 #include "font5x7.h"
+#include "font_nordwand.h"
 #include "esp_cache.h"
 #include "esp_log.h"
 #include "display.h"
@@ -178,8 +179,76 @@ bool gfx_blit_ppa(const uint16_t *src, int sw, int sh, int dx, int dy, float sca
     return true;
 }
 
+/* bg + (fg - bg) * a4 / 15 per channel, all three channels in one 32-bit multiply */
+static inline uint16_t blend565(uint16_t bg, uint16_t fg, unsigned a4)
+{
+    const uint32_t a = (a4 * 32 + 7) / 15;                  /* 0..32 */
+    const uint32_t b = (bg | ((uint32_t)bg << 16)) & 0x07E0F81Fu;
+    const uint32_t f = (fg | ((uint32_t)fg << 16)) & 0x07E0F81Fu;
+    const uint32_t r = ((((f - b) * a) >> 5) + b) & 0x07E0F81Fu;
+    return (uint16_t)(r | (r >> 16));
+}
+
+/* Anti-aliased glyph (Nordwand Mono, s = FONT_NW_SMIN..SMAX), blended over what is
+ * already drawn. Pen at x, top of the 7*s cap box at y (same grid as the 5x7 font). */
+static void glyph_aa(int x, int y, int s, uint16_t fg, char ch)
+{
+    if (ch < FONT_NW_FIRST || ch > FONT_NW_LAST) {
+        ch = '?';
+    }
+    const nw_font_t *f = &nw_fonts[s - FONT_NW_SMIN];
+    const nw_glyph_t *g = &f->glyphs[ch - FONT_NW_FIRST];
+    if (!g->w) {
+        return;
+    }
+    uint16_t *base;
+    int W, H, stride;
+    if (s_tgt) {
+        base = s_tgt, W = s_tw, H = s_th, stride = s_tw;
+    } else if (s_fb) {
+        base = s_fb, W = gfx_w(), H = gfx_h(), stride = s_pw;
+    } else {
+        return;
+    }
+    const int gx = x + g->xoff, gy = y + g->yoff;
+    const int cx0 = gx < 0 ? 0 : gx, cy0 = gy < 0 ? 0 : gy;
+    const int cx1 = gx + g->w > W ? W : gx + g->w, cy1 = gy + g->h > H ? H : gy + g->h;
+    if (cx0 >= cx1 || cy0 >= cy1) {
+        return;
+    }
+    /* logical -> buffer coordinates: affine for 90-degree rotations, so origin + two steps */
+    int ox = 0, oy = 0, sxx = 1, sxy = 0, syx = 0, syy = 1;
+    if (!s_tgt) {
+        int ax, ay, bx, by;
+        map(0, 0, &ox, &oy);
+        map(1, 0, &ax, &ay);
+        map(0, 1, &bx, &by);
+        sxx = ax - ox, sxy = ay - oy, syx = bx - ox, syy = by - oy;
+        map(cx0, cy0, &ax, &ay);
+        map(cx1 - 1, cy1 - 1, &bx, &by);
+        dirty_rows(ay < by ? ay : by, ay < by ? by : ay);
+    }
+    const uint8_t *bits = f->bitmap + g->offset;
+    for (int r = cy0; r < cy1; r++) {
+        int i = (r - gy) * g->w + (cx0 - gx);
+        for (int c = cx0; c < cx1; c++, i++) {
+            const unsigned a = (i & 1) ? bits[i >> 1] & 0x0F : bits[i >> 1] >> 4;
+            if (!a) {
+                continue;
+            }
+            uint16_t *p = base + (size_t)(oy + c * sxy + r * syy) * stride + (ox + c * sxx + r * syx);
+            *p = a == 15 ? fg : blend565(*p, fg, a);
+        }
+    }
+}
+
+/* 5x7 bitmap font, scaled: fallback for scales outside the anti-aliased set */
 static void glyph(int x, int y, int s, uint16_t fg, char ch)
 {
+    if (s >= FONT_NW_SMIN && s <= FONT_NW_SMAX) {
+        glyph_aa(x, y, s, fg, ch);
+        return;
+    }
     if (ch < FONT5X7_FIRST || ch > FONT5X7_LAST) {
         ch = '?';
     }
