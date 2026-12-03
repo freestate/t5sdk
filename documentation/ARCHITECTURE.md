@@ -100,7 +100,7 @@ The SDK creates these tasks; everything else runs in the caller's task.
 |---|---|---|---|---|
 | `lvgl` | `tab5_lvgl_start()` | 4 (`CONFIG_TAB5_LVGL_TASK_PRIORITY`) | 8 KB | LVGL timer handler, input devices, autorotate |
 | `kbd` | `kbd_init()` | 3 | 3 KB | Keyboard hot-plug (ACK every 1 s), event reads → queue |
-| `net_svc` | `net_service_start()` | 3 | 6 KB | Link up, auto-connect, reconnect with back-off, NTP → RTC |
+| `net_svc` | `net_service_start()` | 3 | 6 KB | Link up, auto-connect, reconnect with back-off |
 
 Rules:
 
@@ -125,7 +125,9 @@ Rules:
   state, not a crash: `kbd_present()`, `systime_source()`, `ESP_ERR_INVALID_STATE` /
   `ESP_ERR_NOT_FOUND`.
 - **Background services retry.** The Wi-Fi service reconnects with back-off (2 s up to
-  `CONFIG_NET_RETRY_MAX_MS`) and re-syncs NTP after every connection.
+  `CONFIG_NET_RETRY_MAX_MS`). Network time is the app's job: on `NET_EV_CONNECTED`, wake a
+  task of your own that calls `systime_sync_ntp()` (it blocks; never call it in the callback).
+  `examples/wifi_ntp` shows this.
 
 ## 6. Configuration
 
