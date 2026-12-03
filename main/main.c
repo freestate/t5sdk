@@ -17,6 +17,7 @@
 #include "probes.h"
 #include "post_report.h"
 #include "ui_status.h"
+#include "display.h"
 #include "imu.h"
 #include "touch.h"
 #include "tests.h"
@@ -84,18 +85,22 @@ static void display_bringup(void *arg)
     esp_err_t e = ui_display_init();
     post_check(panel, e == ESP_OK ? POST_OK : POST_FAIL, "DSI bring-up", "%s",
                e == ESP_OK ? "video stream running" : esp_err_to_name(e));
-    post_fact(panel, "Resolution", "720x1280 native, UI rotates");
-    post_fact(panel, "MIPI-DSI", "2 lanes @ %d Mbps", CONFIG_UI_LANE_BITRATE_MBPS);
-    post_fact(panel, "Pixel clock", "%d MHz, RGB565", CONFIG_UI_DPI_CLOCK_MHZ);
-    post_fact(panel, "D-PHY supply", "LDO_VO3 2.5 V");
-    post_fact(panel, "Backlight", "G22 LEDC PWM, %d %%", CONFIG_UI_BACKLIGHT_PERCENT);
-    post_fact(panel, "Init sequence", "BSP v1.3.4 ST7121 table");
-    post_fact(panel, "Framebuffer", "1 x 1.8 MB in PSRAM");
+    const display_info_t *d = display_info();
+    if (d) {
+        post_fact(panel, "Resolution", "%dx%d native, UI rotates", d->width, d->height);
+        post_fact(panel, "MIPI-DSI", "%d lanes @ %d Mbps", d->lanes, d->lane_mbps);
+        post_fact(panel, "Pixel clock", "%d MHz, RGB565", d->dpi_mhz);
+        post_fact(panel, "D-PHY supply", "LDO_VO3 2.5 V");
+        post_fact(panel, "Backlight", "G22 LEDC PWM, %d %%", d->backlight_pct);
+        post_fact(panel, "Init sequence", "BSP v1.3.4 ST7121 table");
+        post_fact(panel, "Framebuffer", "%d x %u KB in PSRAM", d->num_fbs, (unsigned)(d->fb_bytes >> 10));
+    }
     if (e != ESP_OK) {
         post_add("Display", "Panel", POST_FAIL, ms_since(t0), "display bring-up failed");
         return;
     }
-    post_add("Display", "Panel", POST_OK, ms_since(t0), "ST7121 720x1280, DSI %d Mbps", CONFIG_UI_LANE_BITRATE_MBPS);
+    post_add("Display", "Panel", POST_OK, ms_since(t0), "ST7121 %dx%d, DSI %d Mbps", d->width, d->height,
+             d->lane_mbps);
 
     t0 = esp_timer_get_time();
     int tp = post_item("Display", "Touch");

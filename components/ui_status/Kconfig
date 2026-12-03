@@ -1,18 +1,5 @@
 menu "Tab5 POST: status screen"
 
-    config UI_LANE_BITRATE_MBPS
-        int "MIPI-DSI lane bit rate for ST7121 (Mbps)"
-        default 965
-
-    config UI_DPI_CLOCK_MHZ
-        int "DPI pixel clock (MHz)"
-        default 70
-
-    config UI_BACKLIGHT_PERCENT
-        int "Backlight brightness (%)"
-        default 80
-        range 1 100
-
     config UI_ROTATE_180
         bool "Rotate landscape status screen by 180 degrees"
         default y

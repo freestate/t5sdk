@@ -14,6 +14,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "ui_status.h"
+#include "display.h"
+#include "esp_check.h"
 #include "gfx.h"
 #include "ui_internal.h"
 #include "post_report.h"
@@ -50,14 +52,27 @@ static void live_touch(bool pressed, int nx, int ny);
 static SemaphoreHandle_t s_draw_mtx;
 void ui_draw_lock(void)
 {
-    if (!s_draw_mtx) {
-        s_draw_mtx = xSemaphoreCreateRecursiveMutex();
+    if (s_draw_mtx) {                 /* NULL only before ui_display_init(): nothing can draw yet */
+        xSemaphoreTakeRecursive(s_draw_mtx, portMAX_DELAY);
     }
-    xSemaphoreTakeRecursive(s_draw_mtx, portMAX_DELAY);
 }
 void ui_draw_unlock(void)
 {
-    xSemaphoreGiveRecursive(s_draw_mtx);
+    if (s_draw_mtx) {
+        xSemaphoreGiveRecursive(s_draw_mtx);
+    }
+}
+
+esp_err_t ui_display_init(void)
+{
+    if (!s_draw_mtx) {                /* created once, before any drawing entry point can run */
+        s_draw_mtx = xSemaphoreCreateRecursiveMutex();
+        ESP_RETURN_ON_FALSE(s_draw_mtx, ESP_ERR_NO_MEM, TAG, "draw lock");
+    }
+    ESP_RETURN_ON_ERROR(display_init(), TAG, "display");
+    const display_info_t *d = display_info();
+    gfx_bind(d->fb[0], d->fb[1], d->width, d->height, display_flip);
+    return ESP_OK;
 }     /* a test owns the screen (e.g. camera live view) */
 
 /* ---- grouping ------------------------------------------------------------ */

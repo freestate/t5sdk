@@ -2,8 +2,9 @@
  * ST7121 MIPI-DSI bring-up (2 lanes, 720x1280 portrait, RGB565 DPI video mode).
  * Timings and init sequence follow the espressif/m5stack_tab5 BSP v1.3.4.
  */
-#include "ui_status.h"
-#include "gfx.h"
+#include <string.h>
+#include "display.h"
+#include "esp_cache.h"
 #include "st7121_init.h"
 #include "board.h"
 #include "esp_log.h"
@@ -18,7 +19,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 
-static const char *TAG = "ui.display";
+static const char *TAG = "display";
 
 #define BL_LEDC_CH     LEDC_CHANNEL_0
 #define BL_LEDC_TIMER  LEDC_TIMER_0
@@ -28,6 +29,8 @@ static esp_lcd_dsi_bus_handle_t s_dsi;
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
 static SemaphoreHandle_t s_vsync;
+static display_info_t s_info;
+static bool s_up;
 
 static bool on_refresh_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *ctx)
 {
@@ -36,8 +39,12 @@ static bool on_refresh_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_even
     return woken == pdTRUE;
 }
 
-/* show `buf` (one of the DPI frame buffers) and wait until the old one is no longer scanned */
-static void flip(uint16_t *buf)
+const display_info_t *display_info(void)
+{
+    return s_up ? &s_info : NULL;
+}
+
+void display_flip(uint16_t *buf)
 {
     xSemaphoreTake(s_vsync, 0);                     /* drop a stale event */
     esp_lcd_panel_draw_bitmap(s_panel, 0, 0, TAB5_LCD_H_RES, TAB5_LCD_V_RES, buf);
@@ -66,8 +73,10 @@ static esp_err_t backlight_init(void)
     return ledc_channel_config(&c);
 }
 
-static void backlight_set(int pct)
+void display_backlight(int pct)
 {
+    pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+    s_info.backlight_pct = pct;
     ledc_set_duty(LEDC_LOW_SPEED_MODE, BL_LEDC_CH, (1023 * pct) / 100);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, BL_LEDC_CH);
     ESP_LOGI(TAG, "backlight G%d -> %d%%", TAB5_LCD_BACKLIGHT, pct);
@@ -81,11 +90,11 @@ static void cleanup(void)
     if (s_phy_ldo) { esp_ldo_release_channel(s_phy_ldo); s_phy_ldo = NULL; }
 }
 
-esp_err_t ui_display_init(void)
+esp_err_t display_init(void)
 {
     esp_err_t ret;
     ESP_RETURN_ON_ERROR(backlight_init(), TAG, "backlight");
-    backlight_set(0);
+    display_backlight(0);
 
     /* 1. MIPI D-PHY supply: LDO_VO3 @ 2.5 V */
     esp_ldo_channel_config_t ldo = { .chan_id = TAB5_DSI_PHY_LDO_CHAN, .voltage_mv = TAB5_DSI_PHY_LDO_MV };
@@ -97,7 +106,7 @@ esp_err_t ui_display_init(void)
         .bus_id = 0,
         .num_data_lanes = TAB5_DSI_LANES,
         .phy_clk_src = MIPI_DSI_PHY_CLK_SRC_DEFAULT,
-        .lane_bit_rate_mbps = CONFIG_UI_LANE_BITRATE_MBPS,
+        .lane_bit_rate_mbps = CONFIG_DISPLAY_LANE_BITRATE_MBPS,
     };
     ESP_GOTO_ON_ERROR(esp_lcd_new_dsi_bus(&bus, &s_dsi), err, TAG, "DSI bus");
 
@@ -109,7 +118,7 @@ esp_err_t ui_display_init(void)
     esp_lcd_dpi_panel_config_t dpi = {
         .virtual_channel = 0,
         .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
-        .dpi_clock_freq_mhz = CONFIG_UI_DPI_CLOCK_MHZ,
+        .dpi_clock_freq_mhz = CONFIG_DISPLAY_DPI_CLOCK_MHZ,
         .in_color_format = LCD_COLOR_FMT_RGB565,
         .num_fbs = 2,                     /* double buffering: no flashing on redraws */
         .video_timing = {
@@ -146,12 +155,18 @@ esp_err_t ui_display_init(void)
     ESP_GOTO_ON_FALSE(s_vsync, ESP_ERR_NO_MEM, err, TAG, "vsync sem");
     esp_lcd_dpi_panel_event_callbacks_t cbs = { .on_refresh_done = on_refresh_done };
     ESP_GOTO_ON_ERROR(esp_lcd_dpi_panel_register_event_callbacks(s_panel, &cbs, NULL), err, TAG, "dpi callbacks");
-    gfx_bind(fb0, fb1, TAB5_LCD_H_RES, TAB5_LCD_V_RES, flip);
-    gfx_begin_frame();
-    gfx_fill_rect(0, 0, gfx_w(), gfx_h(), 0);
-    gfx_end_frame();
-
-    backlight_set(CONFIG_UI_BACKLIGHT_PERCENT);
+    s_info = (display_info_t){
+        .fb = { fb0, fb1 }, .num_fbs = 2, .width = TAB5_LCD_H_RES, .height = TAB5_LCD_V_RES,
+        .fb_bytes = (size_t)TAB5_LCD_H_RES * TAB5_LCD_V_RES * 2, .lanes = TAB5_DSI_LANES,
+        .lane_mbps = CONFIG_DISPLAY_LANE_BITRATE_MBPS, .dpi_mhz = CONFIG_DISPLAY_DPI_CLOCK_MHZ,
+    };
+    /* black before the backlight comes on (PSRAM holds garbage after reset) */
+    for (int i = 0; i < 2; i++) {
+        memset(s_info.fb[i], 0, s_info.fb_bytes);
+        esp_cache_msync(s_info.fb[i], s_info.fb_bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    }
+    s_up = true;
+    display_backlight(CONFIG_DISPLAY_BACKLIGHT_PERCENT);
     ESP_LOGI(TAG, "display up: %dx%d native, double-buffered (fb %p / %p)",
              TAB5_LCD_H_RES, TAB5_LCD_V_RES, fb0, fb1);
     return ESP_OK;

@@ -12,11 +12,7 @@
 extern "C" {
 #endif
 
-/**
- * Bring up the MIPI-DSI ST7121 panel: DSI PHY LDO, DSI bus, DBI command IO,
- * vendor init, DPI video stream, backlight on G22.
- * Expects the panel to have been reset via board_lcd_reset() already.
- */
+/** Bring up the panel (components/display) and bind the renderer to its frame buffers. */
 esp_err_t ui_display_init(void);
 
 /** Render the full status screen from the POST registry. */
