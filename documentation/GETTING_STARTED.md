@@ -8,21 +8,22 @@ Arduino support is planned (see [ROADMAP.md](ROADMAP.md)); this guide is for ESP
 
 - An **M5Stack Tab5** and a **USB-C data cable** (a charge-only cable will not show a port).
 - A computer with Linux, macOS or Windows.
-- **ESP-IDF v5.4** — t5sdk is developed and tested on **v5.4.2**. Version 5.5 is not supported yet.
+- **ESP-IDF v5.5** — t5sdk is developed and tested on **v5.5.6**. Version 5.4 is no longer supported
+  (the Wi-Fi stack needs esp_hosted 3.x, which needs 5.5).
 - Internet access on the first build: ESP-IDF downloads LVGL and the Espressif components the
   SDK uses (exact versions are pinned in each project's `dependencies.lock`).
 
 ## 2. Install ESP-IDF
 
-Follow Espressif's guide for your system and pick **v5.4.2** (or the newest v5.4.x):
-<https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/get-started/index.html>
+Follow Espressif's guide for your system and pick **v5.5.6** (or the newest v5.5.x):
+<https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32p4/get-started/index.html>
 
 Make sure the ESP32-P4 tools are installed (`./install.sh esp32p4`, or `all`). Then, in every
 new terminal, load the environment:
 
 ```sh
-. ~/esp/esp-idf/export.sh        # Linux / macOS; on Windows use the "ESP-IDF 5.4 CMD" shortcut
-idf.py --version                 # should print v5.4.x
+. ~/esp/esp-idf/export.sh        # Linux / macOS; on Windows use the "ESP-IDF 5.5 CMD" shortcut
+idf.py --version                 # should print v5.5.x
 ```
 
 ## 3. Get t5sdk
@@ -98,7 +99,7 @@ idf_component_register(SRCS "main.c"
 ```
 
 **`my_app/sdkconfig.defaults`** — copy `examples/hello_lvgl/sdkconfig.defaults`. It sets the
-target, 16 MB flash, the 32 MB PSRAM, the CPU clock and the LVGL fonts. Without it the build
+target and its chip revision, 16 MB flash, the 32 MB PSRAM, the CPU clock and the LVGL fonts. Without it the build
 uses ESP-IDF's defaults and the app will not start on the Tab5.
 
 **`my_app/main/main.c`**:
@@ -131,9 +132,9 @@ idf.py -p /dev/ttyACM0 build flash monitor
 Two rules that save you a long debugging session:
 
 1. **`tab5_init()` (or `board_c6_early_pins()`) is the first thing in `app_main`.**
-2. **Never point `EXTRA_COMPONENT_DIRS` at the whole `components/` directory.** It links the
-   Wi-Fi component into your app, and that starts the Wi-Fi co-processor link at boot even if you
-   never use it. [ARCHITECTURE.md](ARCHITECTURE.md) explains why.
+2. **List only the SDK components you use** in `EXTRA_COMPONENT_DIRS`, not the whole
+   `components/` directory. Every listed component is built; `net`, for example, then needs its
+   Wi-Fi settings even if you never use Wi-Fi. [ARCHITECTURE.md](ARCHITECTURE.md) explains why.
 
 ## 6. Adding more hardware
 
@@ -145,7 +146,7 @@ Some need extra lines in `sdkconfig.defaults` — copy them from
 |---|---|---|
 | `audio` | `audio_init()`, `audio_write()`, `audio_read()` | — |
 | `camera` | `camera_init()`, `camera_start()`, `camera_grab()` | The "Camera" block. The IPA path is relative to **your** project: point it at `$T5SDK_PATH/components/camera/ipa/sc202cs_tab5.json` |
-| `net` (Wi-Fi) | `nvs_flash_init()`, then `net_service_start()`, `net_connect()` | The "Wi-Fi via ESP32-C6" block, including `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y` |
+| `net` (Wi-Fi) | `nvs_flash_init()`, then `net_service_start()`, `net_connect()` | The "Wi-Fi via ESP32-C6" block, including `CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n` (the build stops without it) |
 
 Step-by-step recipes with examples: [howto/](howto/README.md). Which function does what: [API.md](API.md). What each component expects, and its caveats: the
 `README.md` in its folder. Why a setting is needed: [HARDWARE_TRAPS.md](HARDWARE_TRAPS.md).
@@ -168,6 +169,7 @@ idf.py -p /dev/ttyACM0 build flash monitor
 | No serial port appears | Use a data cable; try another USB port. On Linux add yourself to the group that owns the port (`dialout` on Debian/Ubuntu, `uucp` on Arch), then log in again |
 | `Failed to connect to ESP32-P4` | Close other programs that hold the port (a second monitor, a serial terminal), then retry |
 | Build fails right after changing target or options | `idf.py fullclean`, then build again |
+| Flashing stops: `requires chip revision in range v3.1 - v3.99 (this chip is revision v1.3)` | `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` is missing: copy it from the example, delete `sdkconfig`, rebuild ([hardware trap #15](HARDWARE_TRAPS.md#15-esp32-p4-rev--30-and-rev--30-need-different-builds-)) |
 | A change in `sdkconfig.defaults` has no effect | It only applies when `sdkconfig` is created. Delete `sdkconfig` (or run `idf.py menuconfig`) and rebuild |
 | Out-of-memory errors or a restart loop right after boot | `sdkconfig.defaults` is missing the PSRAM / flash lines: copy them from the example, delete `sdkconfig`, rebuild |
 | Wi-Fi never connects | See [HARDWARE_TRAPS.md](HARDWARE_TRAPS.md) #1, #2 and #10 — all three settings are required |

@@ -10,9 +10,11 @@ to it over SDIO, and from then on you can use the normal ESP-IDF `esp_wifi` API 
 
 - `CMakeLists.txt`: add `${SDK}/net` to `EXTRA_COMPONENT_DIRS`.
 - `main/CMakeLists.txt`: `PRIV_REQUIRES … net systime nvs_flash`.
-- `sdkconfig.defaults`: copy the Wi-Fi block from the example. All lines are required —
-  without `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y` the C6 stays in reset
-  ([hardware trap #1](../HARDWARE_TRAPS.md#1-esp_hosteds-tab5-preset-uses-the-wrong-c6-reset-polarity-)).
+- `sdkconfig.defaults`: copy the Wi-Fi block from the example. All lines are required:
+  `CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n` (otherwise the C6 is reset before it has
+  power and never starts; `net` refuses to build without it —
+  [hardware trap #2](../HARDWARE_TRAPS.md#2-the-c6-must-not-be-started-before-it-has-power-)), and
+  the PSRAM buffer option ([trap #10](../HARDWARE_TRAPS.md#10-the-esp_hosted-buffers-do-not-fit-in-internal-ram-)).
 
 ## 2. Start the service
 
@@ -20,7 +22,7 @@ to it over SDIO, and from then on you can use the normal ESP-IDF `esp_wifi` API 
 ESP_ERROR_CHECK(tab5_init(NULL));        // first: it protects the C6 before it is powered
 ESP_ERROR_CHECK(nvs_flash_init());       // the network is stored in NVS (see the example for the full init)
 net_set_callback(on_net_event);
-ESP_ERROR_CHECK(net_service_start());    // early: esp_hosted already runs since boot
+ESP_ERROR_CHECK(net_service_start());    // powers the C6, then starts esp_hosted
 ```
 
 `net_service_start()` starts a task that powers the C6, brings up the link, connects with the

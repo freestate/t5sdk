@@ -34,5 +34,6 @@ EXT5V on (M5Stack default), internal antenna. Never touched: PWROFF_PULSE, CHG_E
 
 - `esp_codec_dev` and `esp_video` (SCCB) use the bus handle directly (`board_i2c_bus()`); their
   transfers are serialised by the IDF driver but not against a recovery.
-- `board_c6_early_pins()` must run first in `app_main` when esp_hosted is linked: its constructor
-  sets SDIO D3 (G8) high while the C6 has no power.
+- `board_c6_early_pins()` runs first in `app_main` (`tab5_init()` does it): a safety net for SDIO D3
+  (G8). esp_hosted 2.x's constructor drove it high while the C6 had no power; with esp_hosted 3.x
+  t5sdk switches that start off (`CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n`).

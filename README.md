@@ -5,7 +5,7 @@ touch display, 16 MB flash, 32 MB PSRAM) without fighting the hardware: every pe
 brought up in a verified order, bounded and thread-safe APIs, an LVGL port, and a
 self-test app that proves a unit works.
 
-Status: in development on ESP-IDF **v5.4**. Arduino support is planned (see
+Status: in development on ESP-IDF **v5.5** (tested with v5.5.6, ESP32-P4 rev v1.3). Arduino support is planned (see
 [`documentation/ROADMAP.md`](documentation/ROADMAP.md)). Hardware notes are verified on a real Tab5 unless marked otherwise.
 
 ## Layout
@@ -37,7 +37,7 @@ Status: in development on ESP-IDF **v5.4**. Arduino support is planned (see
 | [`net`](components/net) | Wi-Fi over the ESP32-C6 (esp_hosted), background connect / reconnect |
 | [`systime`](components/systime) | RTC ⇄ system clock ⇄ NTP |
 
-## Quick start (ESP-IDF v5.4)
+## Quick start (ESP-IDF v5.5)
 
 Step by step, including your own app and troubleshooting: [documentation/GETTING_STARTED.md](documentation/GETTING_STARTED.md).
 
@@ -82,8 +82,10 @@ User guide (results, manual tests, bug reports): [documentation/DIAGNOSTICS.md](
 
 ## Hardware notes the SDK takes care of
 
-- esp_hosted's Tab5 preset uses an active-low C6 reset; the Tab5 needs active-high.
-- The SDIO driver drives D3 high into the still unpowered C6 at boot (released first thing).
+- esp_hosted must not start the ESP32-C6 link before `app_main`: the C6 has no power yet. The
+  SDK starts it after the power-up sequence and `net` refuses to build with the auto-start on.
+- ESP-IDF 5.5 builds for ESP32-P4 rev ≥ 3.0 by default; the Tab5 (rev v1.3) needs
+  `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y`.
 - The IO expanders keep their state across a P4 reset: a safe state is applied on every boot.
 - `i2c_master_bus_reset()` takes no driver lock: recovering during another transfer crashes
   the I2C ISR — all transfers and recoveries are serialised.

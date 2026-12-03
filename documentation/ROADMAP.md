@@ -43,6 +43,10 @@ What it offers over the Espressif `m5stack_tab5` BSP and M5Stack's own libraries
 
 ## 4. Next
 
+P4 chip revisions: ESP-IDF 5.5 builds either for P4 rev < 3.0 (the tested Tab5: v1.3) or for
+rev ≥ 3.0, never both. If Tab5 units with a rev 3 chip appear, the SDK needs a second build
+configuration (and the Arduino core decides which one it supports).
+
 ### P5 — hardening and coverage
 - [ ] LVGL tearing: one frame buffer is drawn while it is scanned out → double buffering with rotation.
 - [ ] Open hardware verifications (see [HARDWARE.md § Missing test points](HARDWARE.md#4-missing-test-points)).
@@ -73,7 +77,7 @@ What it offers over the Espressif `m5stack_tab5` BSP and M5Stack's own libraries
 
 | Topic | Options |
 |---|---|
-| ESP-IDF versions | 5.4 (today; esp_hosted 2.x) and/or 5.5 (esp_hosted 3.x) |
+| ESP-IDF versions | decided: 5.5 (esp_hosted 3.x); 5.4 dropped |
 | Component prefix | `tab5_` (proposed) |
 | Arduino core | the arduino-esp32 release that supports the P4, and its IDF version |
 

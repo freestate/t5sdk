@@ -21,7 +21,7 @@ for pins and buses see [HARDWARE.md](HARDWARE.md).
            C6 power-up, INA226, RTC
          │
          ▼
-  ESP-IDF 5.4 (+ esp_codec_dev, esp_video, esp_hosted / esp_wifi_remote, LVGL 9.2)
+  ESP-IDF 5.5 (+ esp_codec_dev, esp_video, esp_hosted 3 / esp_wifi_remote, LVGL 9.2)
 ```
 
 - **`board`** is the only component that touches the IO expanders and owns the internal
@@ -55,7 +55,7 @@ step fixes a trap found on real hardware.
 
 | # | Step | Why it is here |
 |---|---|---|
-| 1 | `board_c6_early_pins()` | esp_hosted's constructor (runs before `app_main`) starts the SDMMC driver, which drives SDIO D3 (G8) high into the still unpowered C6 and back-powers it. Releasing G8 must come first. |
+| 1 | `board_c6_early_pins()` | Keeps SDIO D3 (G8) from driving the still unpowered C6. With esp_hosted 2.x its constructor started SDIO before `app_main`; t5sdk now switches that auto-start off, so this is a safety net. |
 | 2 | `board_i2c_init()` | Clocks out a slave that holds SDA low (e.g. after a reset mid-transfer), then creates the bus. |
 | 3 | `board_power_init()` | The IO expanders keep their outputs across a P4 reset (speaker amp on, camera out of reset). Every owned output is put into a known safe state. |
 | 4 | `board_lcd_reset()` | Resets panel and touch together. LCD_RST is released to input + pull-up, never driven high. |
@@ -65,7 +65,9 @@ step fixes a trap found on real hardware.
 Not started by `tab5_init()`, on purpose:
 
 - **Wi-Fi** — `net_service_start()` powers the C6 itself (`board_c6_power_on()`: RESET low →
-  WLAN_PWR_EN → settle → SDIO pull-ups; pull-ups before power would back-power the C6).
+  WLAN_PWR_EN → settle → SDIO pull-ups; pull-ups before power would back-power the C6), then
+  starts esp_hosted (`esp_hosted_init()`). esp_hosted's own start before `app_main` must be off
+  (`CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n`): `net` refuses to build otherwise.
 - **Audio** — `audio_init()`; the speaker amp stays off until `audio_speaker_enable()`.
 - **Camera** — `camera_init()` releases CAM_RST only when the camera is used.
 
@@ -155,9 +157,10 @@ project(my_app)
 
 and in `main/CMakeLists.txt`: `idf_component_register(SRCS "main.c" PRIV_REQUIRES tab5 tab5_lvgl display)`.
 
-**Never point `EXTRA_COMPONENT_DIRS` at the whole `components/` directory.** `net` brings in
-esp_hosted, which is linked whole-archive and starts SDIO from a constructor at boot — in
-every app, even one without Wi-Fi. `examples/hello_lvgl` is the reference setup.
+**List only what you use, not the whole `components/` directory.** Every listed component is
+built and linked, and brings its managed dependencies and required settings: `net`, for
+example, needs the Wi-Fi block in `sdkconfig.defaults` even in an app without Wi-Fi.
+(With esp_hosted 2.x, linking `net` even started SDIO at boot; t5sdk now prevents that.) `examples/hello_lvgl` is the reference setup.
 
 ## 8. The diagnostics app
 

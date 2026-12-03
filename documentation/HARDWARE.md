@@ -1,6 +1,6 @@
 # M5Stack Tab5 — pin map and bus reference (hardware-checked)
 
-Verified against a real Tab5 (ESP32-P4 rev v1.3) with the t5sdk diagnostics app on ESP-IDF v5.4.2,
+Verified against a real Tab5 (ESP32-P4 rev v1.3) with the t5sdk diagnostics app on ESP-IDF v5.4.2 and v5.5.6,
 last updated 2026-12-03. Each entry carries a status mark (legend below); what is still open and
 how to check it is listed in [Missing test points](#4-missing-test-points).
 
@@ -75,9 +75,9 @@ Bus scan at 400 kHz found: `0x10 0x28 0x32 0x36 0x40 0x41 0x43 0x44 0x55 0x68`.
 * **ESP32-C6 Co-processor (SDIO2)** — ✅
   * `SDIO2_D0`: `G11` | `SDIO2_D1`: `G10` | `SDIO2_D2`: `G9` | `SDIO2_D3`: `G8`
   * `SDIO2_CMD`: `G13` | `SDIO2_CK`: `G12` — ✅ SDIO slave enumerated: OCR `0xA0FFFF00`, 2 IO functions, 20 MHz, 4-bit
-  * `RESET`: `G15` — ✅ held low during power-up, C6 boots after release. ⚠️ esp_hosted's Tab5 preset uses **active-low** reset; the Tab5 needs `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y`
-  * ⚠️ At boot the SDMMC driver (esp_hosted constructor) drives **`D3`/`G8` high** while the C6 is still unpowered → t5sdk releases G8 first thing in `app_main`
-  * Wi-Fi via esp_hosted 2.13 over SDIO @ 20 MHz — ✅ scan, connect, DHCP, NTP, reconnect. C6 co-processor firmware 1.4.1 (older than the host, esp_hosted warns)
+  * `RESET`: `G15` — ✅ held low during power-up, C6 boots after release. It is the C6 EN pin (LOW = reset, HIGH = run). ⚠️ esp_hosted 2.x's Tab5 preset used **active-low** reset and needed `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y`; esp_hosted 3.x drives it correctly
+  * ⚠️ With esp_hosted 2.x the SDMMC driver (started by its constructor) drove **`D3`/`G8` high** while the C6 was still unpowered → t5sdk releases G8 first thing in `app_main`. t5sdk now disables esp_hosted's start before `app_main`
+  * Wi-Fi via esp_hosted 2.13 (IDF 5.4) and 3.0.10 (IDF 5.5) over SDIO @ 20 MHz — ✅ scan, connect, DHCP, NTP, reconnect. C6 co-processor firmware 1.4.1 (older than the host; esp_hosted 3.x logs a major-version mismatch and falls back to RPC V2)
   * `IO2`: `G14` — 🟡 configured as input, reads LOW after C6 boot; role (handshake/IRQ?) not verified
 
 * **microSD Card Slot**

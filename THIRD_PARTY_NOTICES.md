@@ -21,9 +21,9 @@ were taken from M5Stack's M5Tab5-UserDemo / M5Tab5-Keyboard-UserDemo (MIT); no c
 
 | Component | Version | Licence | Copyright |
 |---|---|---|---|
-| ESP-IDF | 5.4.2 | Apache-2.0 (bundles further third-party code, see below) | Espressif Systems (Shanghai) CO LTD |
+| ESP-IDF | 5.5.6 | Apache-2.0 (bundles further third-party code, see below) | Espressif Systems (Shanghai) CO LTD |
 | espressif/esp_codec_dev | 1.5.11 | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
-| espressif/esp_hosted | 2.13.1 | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
+| espressif/esp_hosted | 3.0.10 | Apache-2.0 (protocol headers "GPL-2.0-only OR Apache-2.0": used under Apache-2.0; its GPL-2.0-only Linux kernel module is not part of the firmware) | Espressif Systems (Shanghai) CO LTD |
 | espressif/esp_wifi_remote | 1.6.5 | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
 | espressif/wifi_remote_over_eppp | 0.3.3 | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
 | espressif/eppp_link | 1.1.6 | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
@@ -32,6 +32,7 @@ were taken from M5Stack's M5Tab5-UserDemo / M5Tab5-Keyboard-UserDemo (MIT); no c
 | espressif/esp_cam_sensor | 2.7.0 | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
 | espressif/esp_sccb_intf | 1.0.0 | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
 | espressif/usb_host_uvc | 2.6.1 | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
+| espressif/esp_h264 | 1.4.1 | Apache-2.0 | Espressif Systems (Shanghai) CO LTD |
 | espressif/esp_video | 2.6.0 | ESPRESSIF MIT (use on Espressif products only) | Espressif Systems (Shanghai) PTE LTD |
 | espressif/esp_ipa | 2.5.0 | ESPRESSIF MIT (use on Espressif products only) | Espressif Systems (Shanghai) PTE LTD |
 | lvgl/lvgl (examples, tab5_lvgl) | 9.2.2 | MIT | LVGL Kft |
@@ -40,8 +41,8 @@ ESP-IDF itself contains third-party components that end up in the firmware (amon
 FreeRTOS - MIT, lwIP - BSD-3-Clause, Mbed TLS - Apache-2.0, newlib - BSD-style,
 wpa_supplicant - BSD-3-Clause). Their full list and licence texts are in the ESP-IDF
 documentation, "Copyrights and Licenses":
-https://docs.espressif.com/projects/esp-idf/en/v5.4.2/esp32p4/COPYRIGHT.html
-ESP-IDF v5.4.2 ships no NOTICE file. None of the managed components above ships a NOTICE file.
+https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32p4/COPYRIGHT.html
+ESP-IDF v5.5.6 ships no NOTICE file. None of the managed components above ships a NOTICE file.
 
 ---
 

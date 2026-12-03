@@ -1,6 +1,6 @@
 # t5sdk — hardware traps (solved)
 
-Problems found while bringing up a real Tab5 (ESP32-P4 rev v1.3, ESP-IDF 5.4.2), what causes
+Problems found while bringing up a real Tab5 (ESP32-P4 rev v1.3, ESP-IDF 5.4.2 and 5.5.6), what causes
 them, and how the SDK avoids them. **Do not undo these fixes** — each one was found on
 hardware, most of them the hard way. If you bring the board up without `tab5_init()`, you
 have to handle them yourself.
@@ -11,8 +11,8 @@ Status marks as in [HARDWARE.md](HARDWARE.md): ✅ verified on hardware, 🟡 co
 
 | # | Symptom | Fix in the SDK |
 |---|---|---|
-| 1 | Wi-Fi never comes up, C6 stays silent | `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y` |
-| 2 | C6 half-powered before its rail is on | `board_c6_early_pins()` first in `app_main` |
+| 1 | Wi-Fi never comes up, C6 stays silent (esp_hosted 2.x) | Fixed in esp_hosted 3.x |
+| 2 | C6 reset or driven before it has power | `CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n` (enforced by `net`) |
 | 3 | C6 back-powered through the SDIO pull-ups | `board_c6_power_on()` sequence |
 | 4 | Speaker on / camera running after a reset | `board_power_init()` safe state |
 | 5 | Crash in the I2C ISR during a bus recovery | One mutex around all `board_i2c` transfers and recoveries |
@@ -20,29 +20,38 @@ Status marks as in [HARDWARE.md](HARDWARE.md): ✅ verified on hardware, 🟡 co
 | 7 | Touch "finger never lifts", UI hangs | Read the full 70-byte report |
 | 8 | LCD_RST is an open-drain line | Released to input + pull-up, never driven high |
 | 9 | IMU reads all zeros | Upload the 8 KB BMI270 config image |
-| 10 | Main task cannot be created with Wi-Fi linked | `CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y` |
-| 11 | Wi-Fi code runs in apps that don't use it | List SDK components explicitly per app |
+| 10 | Main task cannot be created with Wi-Fi linked | `CONFIG_EH_HOST_PORT_DMA_PREFER_SPIRAM=y` |
+| 11 | Wi-Fi code runs in apps that don't use it (esp_hosted 2.x) | List SDK components explicitly per app |
 | 12 | Camera image drifts blue | Custom IPA JSON, AWB off, manual white balance |
 | 13 | Landscape image upside down | `CONFIG_DISPLAY_LANDSCAPE_ROT180=y` |
 | 14 | Keyboard presence wrong | Presence from the I2C ACK, not from INT |
+| 15 | Flashing refused: chip revision v1.3 not in v3.1–v3.99 (ESP-IDF 5.5) | `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` |
 
 ## Details
 
-### 1. esp_hosted's Tab5 preset uses the wrong C6 reset polarity ✅
+### 1. esp_hosted 2.x's Tab5 preset used the wrong C6 reset polarity ✅
 
-- **Symptom:** esp_hosted waits for the co-processor and times out; the C6 never enumerates on SDIO.
-- **Cause:** the preset drives the C6 RESET line (G15) active-low; on the Tab5 it is active-high,
-  so the C6 is held in reset when esp_hosted thinks it released it.
-- **Fix:** `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y` in every app's `sdkconfig.defaults` that links `net`.
+- **Symptom (esp_hosted 2.x, ESP-IDF 5.4):** esp_hosted waits for the co-processor and times
+  out; the C6 never enumerates on SDIO.
+- **Cause:** the 2.x preset drove the C6 RESET line (G15) active-low. G15 is the C6's EN pin:
+  LOW = reset, HIGH = run.
+- **Fix then:** `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y`. **Now:** esp_hosted 3.x (ESP-IDF 5.5)
+  drives the reset as an EN pin and has no polarity option any more. Nothing to set.
 
-### 2. The SDMMC driver drives SDIO D3 into the unpowered C6 ✅
 
-- **Symptom:** the C6 is partly powered through a signal pin before its rail is switched on.
-- **Cause:** esp_hosted initialises the SDIO host in a constructor, before `app_main`. The SDMMC
-  driver then drives D3 (G8) actively high ("force SD mode") until 4-bit mode is set — while the
-  C6 has no supply. There is no Kconfig option to defer that constructor.
-- **Fix:** `board_c6_early_pins()` turns G8 into a plain input. It must be the **first call in
-  `app_main`** (`tab5_init()` does it). The driver takes G8 back when it switches to 4-bit mode.
+### 2. The C6 must not be started before it has power ✅
+
+- **Symptom (esp_hosted 3.x):** with its default settings, Wi-Fi never comes up: `no link to C6`,
+  `sdmmc_card_init failed`. With esp_hosted 2.x: SDIO D3 driven high into the unpowered C6.
+- **Cause:** by default esp_hosted starts from a constructor, before `app_main`: it resets the C6
+  and initialises SDIO while the C6 rail is still off (the safe state switches it off). 3.x then
+  gives up; t5sdk's power-up sequence afterwards holds RESET low, so the C6 never runs.
+  (2.x had no switch for this; its SDMMC driver drove D3/G8 high into the unpowered C6.)
+- **Fix:** `CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n`. `net_init()` starts esp_hosted
+  itself after `board_c6_power_on()`. **`net` refuses to build with the auto-start on** (`#error`),
+  so this cannot be forgotten. `board_c6_early_pins()` (first call in `app_main`, done by
+  `tab5_init()`) stays as a safety net for D3.
+
 
 ### 3. The C6 must be powered in order ✅
 
@@ -102,20 +111,24 @@ Status marks as in [HARDWARE.md](HARDWARE.md): ✅ verified on hardware, 🟡 co
   power-up; `INTERNAL_STATUS` stays 0x00 until then.
 - **Fix:** `imu_init()` uploads it (`bmi270_config.h`, ~250 ms).
 
-### 10. The esp_hosted memory pool does not fit in internal RAM ✅
+### 10. The esp_hosted buffers do not fit in internal RAM ✅
 
 - **Symptom:** boot aborts in `app_startup`: the main task cannot be created.
-- **Cause:** with esp_hosted's buffer pool in internal RAM (tried with 10/10 queues) not enough
-  internal RAM is left for the main task (assert in `app_startup`).
-- **Fix:** `CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y`.
+- **Cause:** with esp_hosted's buffers in internal RAM (tried with 2.x and 10/10 queues) not
+  enough internal RAM is left for the main task (assert in `app_startup`).
+- **Fix:** buffers in PSRAM. esp_hosted 3.x: `CONFIG_EH_HOST_PORT_DMA_PREFER_SPIRAM=y`
+  (2.x: `CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y`).
 
-### 11. Linking `net` starts esp_hosted in every app ✅
 
-- **Symptom:** an app without Wi-Fi still initialises SDIO at boot (and runs into trap 2).
-- **Cause:** esp_hosted is linked whole-archive and starts from a constructor. Pointing
-  `EXTRA_COMPONENT_DIRS` at the whole `components/` directory links `net` into every app.
-- **Fix:** apps list the SDK components they use and set `set(COMPONENTS main)`; see
-  [ARCHITECTURE.md §7](ARCHITECTURE.md#7-building-an-app-on-the-sdk).
+### 11. Linking `net` started esp_hosted in every app (esp_hosted 2.x) ✅
+
+- **Symptom (2.x):** an app without Wi-Fi still initialised SDIO at boot (and ran into trap 2).
+- **Cause:** esp_hosted 2.x was linked whole-archive and started from a constructor. Pointing
+  `EXTRA_COMPONENT_DIRS` at the whole `components/` directory linked `net` into every app.
+- **Now:** with the auto-start off (trap 2) esp_hosted 3.x compiles no constructor. Listing only the
+  components you use is still the rule: every listed component is built and brings its settings
+  ([ARCHITECTURE.md §7](ARCHITECTURE.md#7-building-an-app-on-the-sdk)).
+
 
 ### 12. Camera colours drift to blue on ESP32-P4 v1.x ✅
 
@@ -138,6 +151,15 @@ Status marks as in [HARDWARE.md](HARDWARE.md): ✅ verified on hardware, 🟡 co
   behaviour on key presses is not verified.
 - **Fix:** presence is the ACK on address 0x6D, checked every second by the `kbd` task; INT only
   wakes the task early. Hot-plug is detected within ~1 s.
+
+### 15. ESP32-P4 rev < 3.0 and rev ≥ 3.0 need different builds ✅
+
+- **Symptom (ESP-IDF 5.5):** flashing stops with `bootloader/bootloader.bin requires chip revision
+  in range v3.1 - v3.99 (this chip is revision v1.3)`. Without that check the image would not boot.
+- **Cause:** ESP-IDF 5.5 builds for P4 rev ≥ 3.0 by default. The revisions differ so much in
+  hardware that one image cannot support both ("mutually exclusive").
+- **Fix:** `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` in every `sdkconfig.defaults` (the tested Tab5 has
+  rev v1.3). Should Tab5 units with a rev 3 chip appear, they need a build without it.
 
 ## Left alone on purpose
 
