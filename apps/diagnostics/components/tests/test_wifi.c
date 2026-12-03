@@ -99,6 +99,10 @@ static void on_net(net_event_t ev, esp_err_t err)
         post_fact(it, "Connection", "failed (%s), retrying", esp_err_to_name(err));
         post_summary(it, "auto-connect failed, retrying");
         break;
+    case NET_EV_AUTO_OFF:
+        post_fact(it, "Connection", "auto-connect off - tap Connect");
+        post_summary(it, "C6 fw %s, auto-connect off", net_c6_firmware());
+        break;
     }
 }
 
@@ -149,6 +153,22 @@ static void act_connect(int it)
     show_status(it);              /* NTP follows via the service's CONNECTED event */
 }
 
+static void show_auto(int it)
+{
+    post_fact_live(it, "Auto-connect", "%s", net_get_autoconnect() ? "ON - connects at boot, reconnects"
+                                                                    : "OFF - only with Connect");
+}
+
+/* [Auto-connect]: toggle, stored in NVS (kept by Forget) */
+static void act_auto(int it)
+{
+    esp_err_t e = net_set_autoconnect(!net_get_autoconnect());
+    if (e != ESP_OK) {
+        post_fact_live(it, "State", "auto-connect: save failed (%s)", esp_err_to_name(e));
+    }
+    show_auto(it);
+}
+
 static void act_forget(int it)
 {
     net_forget();
@@ -161,12 +181,14 @@ void test_wifi_init(void *arg)
     (void)arg;
     s_t0 = esp_timer_get_time();
     s_it = post_item(G, N);
-    post_fact(s_it, "Driver", "esp_wifi_remote + esp_hosted 2.13 (SDIO)");
+    post_fact(s_it, "Driver", "esp_wifi_remote + esp_hosted 3.0 (SDIO)");
     post_fact(s_it, "Service", "background: auto-connect, reconnect");
+    show_auto(s_it);
     post_fact(s_it, "Connection", "starting");
     post_fact(s_it, "State", "-");
     post_action_add(s_it, "Connect", act_connect);
     post_action_add(s_it, "Forget", act_forget);
+    post_action_add_instant(s_it, "Auto-connect", act_auto);
     net_set_callback(on_net);
     esp_err_t e = net_service_start();
     post_add(G, N, e == ESP_OK ? POST_OK : POST_FAIL, 0, e == ESP_OK ? "starting link to the C6" : "service start failed");

@@ -275,6 +275,7 @@ const char *net_state_str(net_state_t st)
     case NET_CONNECTING:     return "connecting";
     case NET_CONNECTED:      return "connected";
     case NET_RETRY_WAIT:     return "waiting to retry";
+    case NET_AUTO_OFF:       return "auto-connect off";
     default:                 return "idle";
     }
 }
@@ -287,6 +288,42 @@ net_state_t net_state(void)
 void net_set_callback(net_event_cb_t cb)
 {
     s_cb = cb;
+}
+
+/* ---- auto-connect setting (NVS "net"/"auto"; not in "wifi", which net_forget() erases) ---- */
+static volatile int s_auto = -1;            /* -1 = not loaded yet */
+static volatile bool s_kick;                /* setting switched on: try at once */
+
+bool net_get_autoconnect(void)
+{
+    if (s_auto < 0) {
+        uint8_t v = 1;
+        nvs_handle_t h;
+        if (nvs_open("net", NVS_READONLY, &h) == ESP_OK) {
+            nvs_get_u8(h, "auto", &v);
+            nvs_close(h);
+        }
+        s_auto = v ? 1 : 0;
+    }
+    return s_auto == 1;
+}
+
+esp_err_t net_set_autoconnect(bool on)
+{
+    nvs_handle_t h;
+    ESP_RETURN_ON_ERROR(nvs_open("net", NVS_READWRITE, &h), TAG, "nvs");
+    esp_err_t e = nvs_set_u8(h, "auto", on ? 1 : 0);
+    if (e == ESP_OK) {
+        e = nvs_commit(h);
+    }
+    nvs_close(h);
+    ESP_RETURN_ON_ERROR(e, TAG, "nvs write");
+    s_auto = on ? 1 : 0;
+    if (on) {
+        s_kick = true;
+    }
+    ESP_LOGI(TAG, "auto-connect %s", on ? "on" : "off");
+    return ESP_OK;
 }
 
 static void emit(net_event_t ev, esp_err_t err)
@@ -326,7 +363,17 @@ static void service_task(void *arg)
             emit(up ? NET_EV_CONNECTED : NET_EV_DISCONNECTED, ESP_OK);
         }
         const int64_t now = esp_timer_get_time();
-        if (!up && now >= next_try) {
+        if (s_kick) {
+            s_kick = false;
+            next_try = now;
+            backoff_ms = 0;
+        }
+        if (!up && !net_get_autoconnect()) {
+            if (s_state != NET_AUTO_OFF) {
+                s_state = NET_AUTO_OFF;
+                emit(NET_EV_AUTO_OFF, ESP_OK);
+            }
+        } else if (!up && now >= next_try) {
             char ssid[33], pass[65];
             if (load_creds(ssid, pass) != ESP_OK) {
                 if (s_state != NET_NO_CREDENTIALS) {

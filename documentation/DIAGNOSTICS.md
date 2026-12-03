@@ -79,7 +79,8 @@ Some checks need you: open the item and tap its buttons.
 |---|---|---|
 | Audio > Record & play | `Tone 1 kHz`, `Record 5 s`, `Play`, `Vol -` / `Vol +` | A clear tone from the speaker; your recording played back. The level meters move while recording |
 | Camera > SC2356 | `Live view`, `White bal.`, `Warmer` / `Cooler` | A live picture. `White bal.`: point the camera at white paper; the result is saved on the device |
-| ESP32-C6 > Wi-Fi | `Connect`, `Forget` | Scan → pick a network → type the password → connected, with IP address and time |
+| ESP32-C6 > Wi-Fi | `Connect`, `Forget`, `Auto-connect` | Scan → pick a network → type the password → connected, with IP address and time. `Auto-connect` switches between ON (connect at boot, reconnect after a drop; default) and OFF (only with `Connect`); the row above it shows the state, and it is kept across restarts and `Forget` |
+| Display > Panel | `Bright -` / `Bright +` | Backlight in 10 % steps (10 … 100 %), kept across restarts |
 | Display > On-screen keys | `Test input`, `Keys -` / `Keys +` | The keyboard opens; `Keys -/+` changes the key size (saved) |
 | Board > I2C bus | `Recover bus` | Forces a bus recovery; all chips should answer again |
 

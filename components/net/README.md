@@ -9,6 +9,7 @@ The P4 has no radio: `esp_wifi_remote` + `esp_hosted` (SDIO, 20 MHz) forward the
 | `net_set_callback(cb)` | `NET_EV_LINK_UP / LINK_FAIL / NO_CREDENTIALS / CONNECTED / DISCONNECTED / CONNECT_FAILED`, called from the service task |
 | `net_scan()`, `net_connect()` | Manual scan / connect (credentials are stored on success). Take precedence over the service |
 | `net_forget()`, `net_get_status()`, `net_state()` | |
+| `net_set_autoconnect(on)`, `net_get_autoconnect()` | Default on. Off: no connect at start, no reconnect after a drop (state `NET_AUTO_OFF`, event `NET_EV_AUTO_OFF`); an existing connection is kept, `net_connect()` still works. Stored in NVS namespace `net`, so `net_forget()` keeps it |
 
 Needs ESP-IDF >= 5.5 (esp_hosted 3.x). Required `sdkconfig.defaults` (see `examples/wifi_ntp/`):
 `CONFIG_ESP32P4_TAB5_C6_BOARD=y` (pins, 4-bit SDIO, reset G15),

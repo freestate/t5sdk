@@ -38,6 +38,8 @@ The service connects to the network stored in NVS. It gets there in one of two w
   layout share the same NVS, so the network stays stored when you flash your own app.
 
 `net_scan()` lists networks (strongest first) if you want to build your own picker.
+`net_set_autoconnect(false)` keeps the service from connecting on its own (stored in NVS);
+then only `net_connect()` connects.
 `net_forget()` deletes the stored network. The password is stored in **plain text**.
 
 ## 4. Get the time

@@ -60,16 +60,22 @@ void net_get_status(net_status_t *st);
  * calls take precedence. Events go to the callback, called from that task. */
 typedef enum {
     NET_IDLE = 0, NET_STARTING, NET_LINK_FAILED, NET_NO_CREDENTIALS, NET_CONNECTING, NET_CONNECTED, NET_RETRY_WAIT,
+    NET_AUTO_OFF,       /* auto-connect switched off: no connect at start, no reconnect */
 } net_state_t;
 
 typedef enum {
     NET_EV_LINK_UP, NET_EV_LINK_FAIL, NET_EV_NO_CREDENTIALS, NET_EV_CONNECTED, NET_EV_DISCONNECTED,
-    NET_EV_CONNECT_FAILED,
+    NET_EV_CONNECT_FAILED, NET_EV_AUTO_OFF,
 } net_event_t;
 
 typedef void (*net_event_cb_t)(net_event_t ev, esp_err_t err);
 
 esp_err_t net_service_start(void);
+/** Auto-connect (default on), stored in NVS (namespace "net", kept by net_forget()).
+ *  Off: the service neither connects at start nor reconnects after a drop; an existing
+ *  connection is kept and net_connect() still works. On: the service tries at once. */
+esp_err_t net_set_autoconnect(bool on);
+bool net_get_autoconnect(void);
 void net_set_callback(net_event_cb_t cb);
 net_state_t net_state(void);
 const char *net_state_str(net_state_t st);

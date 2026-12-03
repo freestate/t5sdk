@@ -101,6 +101,7 @@ without a bound.
 | Background service | `net_service_start()`, `net_set_callback()`, `net_state()`, `net_state_str()` |
 | Manual control | `net_init()`, `net_ready()`, `net_scan()`, `net_connect()`, `net_connect_saved()` |
 | Credentials | `net_has_saved()`, `net_forget()` |
+| Auto-connect | `net_set_autoconnect()`, `net_get_autoconnect()` |
 | Status | `net_get_status()`, `net_c6_firmware()` |
 
 Linking `net` adds esp_hosted to the app, which starts SDIO at boot — see
