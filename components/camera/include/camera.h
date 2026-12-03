@@ -38,10 +38,12 @@ esp_err_t camera_grab(camera_frame_t *f, int timeout_ms);
 void camera_release(const camera_frame_t *f);
 esp_err_t camera_stop(void);
 
-/** Manual white balance (AWB is off in the Tab5 tuning). Applied immediately if streaming. */
+/** Manual white balance (AWB is off in the Tab5 tuning). Gains are clamped to 0.25..3.99 and
+ *  applied at once after camera_init(); before it, ESP_ERR_INVALID_STATE (the values are kept). */
 esp_err_t camera_set_white_balance(float red_gain, float blue_gain);
 void camera_get_white_balance(float *red_gain, float *blue_gain);
-/** Persist / load the current gains (NVS namespace "camera"). */
+/** Store the current gains in NVS (namespace "camera"); camera_init() loads them.
+ *  The app must have called nvs_flash_init(). */
 esp_err_t camera_save_white_balance(void);
 /** True if the gains came from a stored calibration (not the Kconfig defaults). */
 bool camera_white_balance_calibrated(void);

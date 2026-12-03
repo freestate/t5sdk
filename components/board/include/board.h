@@ -31,6 +31,8 @@ extern "C" {
 
 /** Recover the bus if a slave holds SDA low, then create the I2C master bus. */
 esp_err_t board_i2c_init(void);
+/** Raw bus handle for drivers that need one (esp_codec_dev, esp_video). Transfers made with it
+ *  bypass the board_i2c lock and are not serialised against a bus recovery. */
 i2c_master_bus_handle_t board_i2c_bus(void);
 
 /** Address-only probe (ACK check) with the configured timeout. */
@@ -62,8 +64,9 @@ esp_err_t board_i2c_recover_now(void);
 
 /* ---- IO expanders (read-only view) ------------------------------------- */
 
-/** Probe both PI4IOE5V6408 expanders and put every output this firmware owns
- *  into its safe boot state (see board_power.c). Missing expanders are reported, not fatal. */
+/** Probe both PI4IOE5V6408 expanders and put every output this firmware owns into its
+ *  safe boot state (see board_power.c), on whichever expander answers. Returns
+ *  ESP_ERR_NOT_FOUND if one is missing (tab5_init() treats that as fatal). */
 esp_err_t board_power_init(void);
 /** chip 1 = 0x43, chip 2 = 0x44. */
 bool board_iox_present(int chip);
@@ -106,6 +109,8 @@ typedef enum {
  * Request (on) or release (off) a rail for `owner` (a short static string).
  * The rail is physically on while at least one owner holds it. Requests are
  * idempotent per owner. A rail is never switched off while another owner holds it.
+ * EXT5V starts on with the owner "board" (safe state). ESP_ERR_NO_MEM if the rail's
+ * owner table is full.
  */
 esp_err_t board_rail_set(board_rail_t rail, const char *owner, bool on);
 /** Number of owners holding the rail. */
@@ -130,6 +135,7 @@ bool board_reset_asserted(board_reset_t line);
  *   LCD_RST and TP_RST asserted for CONFIG_TAB5_LCD_RST_LOW_MS,
  *   then LCD_RST released to INPUT + PULL-UP (never actively driven high),
  *   TP_RST released, followed by CONFIG_TAB5_LCD_RST_SETTLE_MS.
+ * ESP_ERR_INVALID_STATE if LCD_RST still reads low afterwards (held low externally).
  */
 esp_err_t board_lcd_reset(void);
 

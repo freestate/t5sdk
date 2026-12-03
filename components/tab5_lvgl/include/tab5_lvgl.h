@@ -15,8 +15,9 @@
  *
  * Call tab5_init() first (display, touch, keyboard, imu as needed).
  * LVGL is not thread-safe: from any task other than the LVGL task, wrap LVGL
- * calls in tab5_lvgl_lock() / tab5_lvgl_unlock(). Event callbacks already run
- * in the LVGL task and must not lock.
+ * calls in tab5_lvgl_lock() / tab5_lvgl_unlock(). Event callbacks and LVGL timers
+ * run in the LVGL task with the lock held: they need no lock (it is recursive,
+ * so taking it there is harmless).
  */
 #pragma once
 

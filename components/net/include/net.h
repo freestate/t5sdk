@@ -6,6 +6,8 @@
  * Wi-Fi for the Tab5: the ESP32-P4 has no radio; esp_wifi_remote + esp_hosted
  * forward the standard esp_wifi API over SDIO to the ESP32-C6.
  * All calls are bounded by timeouts (SDK rule: nothing may stall).
+ * Credentials are stored in NVS (namespace "wifi", plain text): the app must call
+ * nvs_flash_init() before using this component.
  */
 #pragma once
 
@@ -33,7 +35,9 @@ typedef struct {
     uint8_t channel;
 } net_status_t;
 
-/** Netif + event loop + Wi-Fi STA over the C6. Idempotent. */
+/** Netif + event loop + Wi-Fi STA over the C6. Idempotent. Needs board_c6_power_on() first
+ *  (ESP_ERR_INVALID_STATE otherwise); net_service_start() does both. timeout_ms is not used
+ *  yet: the call is bounded by esp_hosted's own RPC timeouts. */
 esp_err_t net_init(uint32_t timeout_ms);
 bool net_ready(void);
 /** C6 co-processor firmware version string ("2.x.y"), "-" if unknown. */

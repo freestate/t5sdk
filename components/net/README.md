@@ -17,4 +17,5 @@ Required `sdkconfig.defaults` (see `apps/diagnostics/`): `CONFIG_ESP32P4_TAB5_C6
 
 Linking this component links esp_hosted, whose constructor runs at boot: call
 `board_c6_early_pins()` first (or `tab5_init()`), and start the service early.
-Credentials are stored in NVS in plain text (NVS encryption: open decision).
+Credentials are stored in NVS (namespace `wifi`) in plain text (NVS encryption: open decision).
+The app must call `nvs_flash_init()` first, or nothing is stored and `net_has_saved()` is always false.

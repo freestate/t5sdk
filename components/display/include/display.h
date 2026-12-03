@@ -4,7 +4,8 @@
  */
 /*
  * ST7121 MIPI-DSI panel of the Tab5 (720x1280 portrait, RGB565, DPI video mode),
- * double-buffered, backlight on G22. Hardware only: drawing lives in ui_status.
+ * double-buffered, backlight on G22. Hardware only: drawing lives in the UI
+ * (the LVGL port tab5_lvgl, or the app's own renderer).
  * Expects the panel to have been reset via board_lcd_reset() already.
  */
 #pragma once

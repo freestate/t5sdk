@@ -34,7 +34,8 @@ typedef enum {
 /**
  * Sample the accelerometer and return the debounced orientation. Call
  * periodically (~10 Hz). Returns the last stable orientation; *changed is set
- * when it differs from the previous call's result.
+ * when it differs from the previous call's result. Never returns UNKNOWN: it starts
+ * as LANDSCAPE, and lying flat or moving keeps the last stable orientation.
  */
 imu_orient_t imu_orientation_update(bool *changed);
 /** Last stable orientation (no sensor access). */

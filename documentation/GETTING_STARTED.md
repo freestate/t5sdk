@@ -145,7 +145,7 @@ Some need extra lines in `sdkconfig.defaults` — copy them from
 |---|---|---|
 | `audio` | `audio_init()`, `audio_write()`, `audio_read()` | — |
 | `camera` | `camera_init()`, `camera_start()`, `camera_grab()` | The "Camera" block. The IPA path is relative to **your** project: point it at `$T5SDK_PATH/components/camera/ipa/sc202cs_tab5.json` |
-| `net` (Wi-Fi) | `net_service_start()`, `net_connect()` | The "Wi-Fi via ESP32-C6" block, including `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y` |
+| `net` (Wi-Fi) | `nvs_flash_init()`, then `net_service_start()`, `net_connect()` | The "Wi-Fi via ESP32-C6" block, including `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y` |
 
 Step-by-step recipes with examples: [howto/](howto/README.md). Which function does what: [API.md](API.md). What each component expects, and its caveats: the
 `README.md` in its folder. Why a setting is needed: [HARDWARE_TRAPS.md](HARDWARE_TRAPS.md).

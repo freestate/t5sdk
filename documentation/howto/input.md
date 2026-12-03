@@ -45,7 +45,7 @@ bool plugged = kbd_present();                    // hot-plug, updated about once
 
 // orientation: call about 10 times per second
 bool changed;
-imu_orient_t o = imu_orientation_update(&changed);  // LANDSCAPE, PORTRAIT_CW or UNKNOWN (flat)
+imu_orient_t o = imu_orientation_update(&changed);  // LANDSCAPE or PORTRAIT_CW; flat keeps the last one
 ```
 
 Touch is single-point and polled; the touch interrupt line is not used yet. The keyboard's
