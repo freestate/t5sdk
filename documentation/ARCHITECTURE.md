@@ -46,7 +46,7 @@ for pins and buses see [HARDWARE.md](HARDWARE.md).
 | `net` | esp_wifi, esp_netif, esp_event · board, nvs_flash, esp_wifi_remote, esp_hosted |
 | `systime` | — · board, esp_netif, lwip |
 | `storage` | esp_driver_sdmmc, sdmmc, fatfs · board, nvs_flash, esp_partition, joltwallet/littlefs |
-| `tab5` | — · board, display, touch, imu, kbd, systime |
+| `tab5` | — · board, display, touch, imu, kbd, systime, esp_timer |
 | `tab5_lvgl` | lvgl, display · touch, kbd, imu |
 
 ## 2. Bring-up order
@@ -129,7 +129,8 @@ Rules:
 - **Single-consumer calls** — `touch_read()`, `imu_orientation_update()`, `camera_grab()`,
   `kbd_read()`: call each from one task only. With `tab5_lvgl` that task is the LVGL task.
 - **Thread-safe** — `board_*` functions once `tab5_init()` (or the board init calls) has run, `display_blit()`, `audio_set_volume()` while
-  another task streams, `tab5_lvgl_set_orientation()`. The component READMEs state this per function.
+  another task streams, `tab5_lvgl_set_orientation()`, all `storage_*` functions (SDMMC slot changes under
+  `board_sdmmc_lock()`). The component READMEs state this per function.
 - **Callbacks** from `net` (`net_set_callback()`) run in the `net_svc` task: keep them short,
   and take the LVGL lock before touching the UI.
 

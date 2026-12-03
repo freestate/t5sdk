@@ -40,6 +40,7 @@ What it offers over the Espressif `m5stack_tab5` BSP and M5Stack's own libraries
 | P2 LVGL port | `tab5_init()` one-call bring-up; `tab5_lvgl` (LVGL 9.2, PPA rotation, touch + keyboard input, IMU autorotate, app lock); `examples/hello_lvgl` |
 | P3 layout and API docs | `components/`, `apps/`, `examples/`, `tools/`; one `README.md` per component; apps list their SDK components explicitly |
 | P4 licensing | PolyForm Noncommercial 1.0.0, `THIRD_PARTY_NOTICES.md`, SPDX headers, `CONTRIBUTING.md` |
+| P5 (part) | ESP-IDF 5.5 / esp_hosted 3.x; `storage` (microSD FAT, LittleFS, NVS); examples `wifi_ntp`, `camera_view`, `audio_loop`, `sd_files`; boot stage logging; `tools/ci/check.py` (builds, Kconfig, SPDX, docs) |
 
 ## 4. Next
 

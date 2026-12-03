@@ -63,4 +63,5 @@ display_blit(di->fb[back], DISPLAY_LANDSCAPE, img, img_w, img_h, x, y, 1.0f);
 
 ## 5. Backlight
 
-`display_backlight(percent)`, 0 … 100.
+`display_backlight(percent)`, 1 … 100, 0 = off. The Tab5's backlight driver gets no darker below about
+20 % PWM, so the SDK maps 1 … 100 % onto that usable range: 1 % is dim but still clearly lit.

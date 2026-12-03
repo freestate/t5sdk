@@ -135,6 +135,7 @@ What is still unverified, and what it takes to verify it.
 | Item | Test |
 |---|---|
 | `HP_DET` `E1.P7` | Plug and unplug headphones; P7 should toggle |
+| microSD hot-plug | Pull the card while Removable > microSD is open: "card removed"; insert it, tap `Mount` |
 | `CHG_STAT` `E2.P6` | Plug and unplug USB-C power; map the level to charging/not charging |
 | Headphone output (ES8388) | Plug in headphones and play the test tone (speaker path ✅) |
 | `CHG_EN` `E2.P7`, `nCHG_QC_EN` `E2.P5` | Toggle and watch the INA226 current / charger behaviour |
