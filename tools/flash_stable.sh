@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Akisa
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Find an M5Stack Tab5 on any USB serial port and flash the latest stable
-# release of tm5os onto it.
+# release of t5sdk onto it.
 #
 #   "stable" = highest git tag matching vMAJOR.MINOR.PATCH (no -rc/-beta suffix).
 #   The tag is checked out into a detached worktree under build-stable/<tag>

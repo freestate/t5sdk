@@ -1,6 +1,6 @@
 # Third-party notices
 
-tm5os itself is licensed under the PolyForm Noncommercial License 1.0.0 (see `LICENSE`).
+t5sdk itself is licensed under the PolyForm Noncommercial License 1.0.0 (see `LICENSE`).
 The parts below are third-party code. They keep their own licences, which also apply to
 every firmware binary built from this repository. Versions are those pinned in
 `apps/diagnostics/dependencies.lock` and `examples/hello_lvgl/dependencies.lock`.

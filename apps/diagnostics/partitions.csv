@@ -1,4 +1,4 @@
-# tm5os partition table (16 MB flash)
+# t5sdk partition table (16 MB flash)
 # nvs / phy_init keep the exact offsets of "Single factory app, large" so stored
 # settings (camera WB, volume, Wi-Fi credentials) survive the switch.
 # Name,     Type, SubType, Offset,   Size

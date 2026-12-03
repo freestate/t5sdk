@@ -1,6 +1,6 @@
-menu "tm5os"
+menu "t5sdk"
 
-    config TM5OS_DEBUG_CONSOLE
+    config T5SDK_DEBUG_CONSOLE
         bool "Development console on USB-Serial-JTAG (list items, run actions, simulated taps)"
         default y
         help

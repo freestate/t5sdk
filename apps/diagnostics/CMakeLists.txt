@@ -1,4 +1,4 @@
-# Tab5 diagnostics — power-on self-test (POST) app built on the tm5os SDK components
+# Tab5 diagnostics — power-on self-test (POST) app built on the t5sdk SDK components
 cmake_minimum_required(VERSION 3.16)
 
 # SDK components used by the diagnostics app (explicit list: each one brings its
@@ -12,4 +12,4 @@ set(EXTRA_COMPONENT_DIRS ${SDK}/board ${SDK}/display ${SDK}/touch ${SDK}/imu ${S
 # with its boot-time constructor - would be linked into every app)
 set(COMPONENTS main)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(tm5os)
+project(t5sdk_diagnostics)

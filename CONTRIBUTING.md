@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. tm5os is source-available under the PolyForm Noncommercial
+Thank you for helping. t5sdk is source-available under the PolyForm Noncommercial
 License 1.0.0, and the author also licenses it commercially. To keep that possible,
 every contribution needs this agreement.
 
@@ -11,7 +11,7 @@ By submitting a contribution (pull request, patch, issue attachment) you confirm
 1. You wrote the contribution yourself, or you have the right to submit it, and it does
    not contain code under a licence that conflicts with this project (copyleft code such
    as GPL/AGPL cannot be accepted).
-2. You grant the copyright holder of tm5os (Akisa, https://github.com/freestate) a
+2. You grant the copyright holder of t5sdk (Akisa, https://github.com/freestate) a
    perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to use, modify,
    sublicense and distribute your contribution under any licence, including commercial
    licences and the PolyForm Noncommercial License 1.0.0.

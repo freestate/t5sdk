@@ -1,4 +1,4 @@
-# tm5os — Tab5 SDK
+# t5sdk — Tab5 SDK
 
 A base for building applications on the **M5Stack Tab5** (ESP32-P4 + ESP32-C6, 1280×720 MIPI-DSI
 touch display, 16 MB flash, 32 MB PSRAM) without fighting the hardware: every peripheral
@@ -70,7 +70,7 @@ cd apps/diagnostics && idf.py set-target esp32p4 && idf.py build flash monitor
 Boots in ~5 s to a touch UI: Core, Board, Display, IMU, Audio, Camera, ESP32-C6, Removable.
 Every probe runs under a deadline; absent optional hardware is "not fitted", never a failure.
 Test actions: audio record/play/tone, camera live view and white balance, Wi-Fi connect,
-I2C bus recovery, on-screen keyboard. With `CONFIG_TM5OS_DEBUG_CONSOLE` the USB serial port
+I2C bus recovery, on-screen keyboard. With `CONFIG_T5SDK_DEBUG_CONSOLE` the USB serial port
 accepts commands (`items`, `show`, `act`, `tap`, `tasks`, …), driven by `tools/tab5_console.py`.
 
 ## Hardware notes the SDK takes care of
@@ -84,7 +84,7 @@ accepts commands (`items`, `show`, `act`, `tap`, `tasks`, …), driven by `tools
 
 ## Licence
 
-tm5os is **source-available**, not open source: it is licensed under the
+t5sdk is **source-available**, not open source: it is licensed under the
 [PolyForm Noncommercial License 1.0.0](LICENSE).
 
 - Free for personal, hobby, educational, research and non-profit use.

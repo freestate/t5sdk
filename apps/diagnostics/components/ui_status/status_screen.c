@@ -313,7 +313,7 @@ static void draw_overview(void)
     const bool P = portrait();
     const int hh = hdr_h(), ts = P ? 3 : 4;
     gfx_fill_rect(0, 0, W, hh, C_HDR);
-    gfx_text(24, (hh - 7 * ts) / 2, ts, C_TEXT, "TM5OS POWER-ON SELF-TEST");
+    gfx_text(24, (hh - 7 * ts) / 2, ts, C_TEXT, "T5SDK POWER-ON SELF-TEST");
     post_status_t o = post_overall();
     title_badge(W - 24, hh, ts, o, o == POST_OK ? "PASS" : o == POST_WARN ? "WARN" : "FAIL");
 

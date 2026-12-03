@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  */
 /*
- * tm5os — M5Stack Tab5 power-on self-test (POST)
+ * t5sdk — M5Stack Tab5 power-on self-test (POST)
  *
  * Boot order:
  *   1. Core      : ESP32-P4 identity, 16 MB flash, 32 MB PSRAM alloc + pattern test
@@ -36,9 +36,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-static const char *TAG = "tm5os";
+static const char *TAG = "t5sdk";
 
-#define TM5OS_UI_PRIORITY 5
+#define T5SDK_UI_PRIORITY 5
 
 static uint32_t ms_since(int64_t t0)
 {
@@ -201,7 +201,7 @@ void app_main(void)
 
     /* the UI loop runs above action / service tasks (POST_ACTION_PRIORITY 3,
      * kbd 3, net_svc 3): a busy action can never starve touch or drawing */
-    vTaskPrioritySet(NULL, TM5OS_UI_PRIORITY);
+    vTaskPrioritySet(NULL, T5SDK_UI_PRIORITY);
 
     /* main loop: 50 Hz touch, 10 Hz orientation, 1 Hz keyboard hot-plug + footer */
     uint32_t gen = post_generation();

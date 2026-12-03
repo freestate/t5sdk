@@ -47,7 +47,7 @@ typedef void (*post_live_fn)(int item);
 typedef void (*post_action_fn)(int item);
 
 #define POST_MAX_ACTIONS 6
-/* Action tasks run below the UI loop (TM5OS_UI_PRIORITY in main), so a busy
+/* Action tasks run below the UI loop (T5SDK_UI_PRIORITY in main), so a busy
  * action can never starve touch handling or drawing. */
 #define POST_ACTION_PRIORITY 3
 

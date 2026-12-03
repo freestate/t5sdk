@@ -4,7 +4,7 @@ menu "Tab5 POST: camera"
         prompt "Camera backend (SC202CS on MIPI-CSI)"
         default CAMERA_BACKEND_ESP_VIDEO
         help
-            The rest of tm5os only uses camera.h, so a backend can be replaced
+            The rest of t5sdk only uses camera.h, so a backend can be replaced
             without touching probes or UI.
 
         config CAMERA_BACKEND_ESP_VIDEO

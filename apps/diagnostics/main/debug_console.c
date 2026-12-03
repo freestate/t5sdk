@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  */
 /*
- * Development console on the USB-Serial-JTAG port (CONFIG_TM5OS_DEBUG_CONSOLE).
+ * Development console on the USB-Serial-JTAG port (CONFIG_T5SDK_DEBUG_CONSOLE).
  * Polls the RX FIFO directly (no driver, so the log output path is untouched).
  *
  *   items            list items with their actions
@@ -23,7 +23,7 @@
 #include "sdkconfig.h"
 #include "debug_console.h"
 
-#if CONFIG_TM5OS_DEBUG_CONSOLE
+#if CONFIG_T5SDK_DEBUG_CONSOLE
 #include "post_report.h"
 #include "ui_status.h"
 #include "esp_log.h"
