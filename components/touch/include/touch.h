@@ -27,7 +27,7 @@ int touch_fw_version(void);
 /** Level of TP_INT (G23); its behaviour while touched is not verified yet. */
 int touch_int_level(void);
 void touch_get_resolution(uint16_t *max_x, uint16_t *max_y);
-/** Poll the first touch point (non-blocking): 3 bytes when idle, +7 bytes per read while touched. */
+/** Poll the first touch point (non-blocking): 3 bytes when idle, + the full report (7 B per slot) while touched. */
 esp_err_t touch_read(touch_point_t *p);
 
 /** Last point seen by touch_read() (pressed=false if released). */

@@ -113,7 +113,7 @@ static void display_bringup(void *arg)
         uint16_t mx, my;
         touch_get_resolution(&mx, &my);
         post_check(tp, POST_OK, "Touch input", "%ux%u, native frame", mx, my);
-        post_fact(tp, "Read mode", "polled 50 Hz, slot 0 first (7 B)");
+        post_fact(tp, "Read mode", "polled 50 Hz, full report");
         post_fact(tp, "Bus speed", "100 kHz");
         post_add("Display", "Touch", POST_OK, ms_since(t0), "ST712x @0x55, %ux%u, tap tiles", mx, my);
     } else {

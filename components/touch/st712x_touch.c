@@ -79,16 +79,12 @@ static esp_err_t touch_read_raw(touch_point_t *p)
     if (!(adv & 0x08)) {
         return ESP_OK;
     }
-    /* slot 0 first (7 bytes): the usual single finger. Only if it is empty
-     * read the remaining slots (a finger that landed while another was lifted). */
+    /* Read the whole report: reading only slot 0 does not clear the controller's
+     * "coordinates ready" flag (ADV_INFO bit 3), so the finger then never lifts
+     * (seen on hardware 2026-12-03: UI stuck on the first pressed tile). */
     uint8_t r[MAX_SLOTS * REPORT_LEN];
-    ESP_RETURN_ON_ERROR(board_i2c_read_reg16(TAB5_ADDR_TOUCH, REG_REPORT_0, r, REPORT_LEN), TAG, "report");
-    int n = 1;
-    if (!(r[0] & 0x80) && s_slots > 1) {
-        ESP_RETURN_ON_ERROR(board_i2c_read_reg16(TAB5_ADDR_TOUCH, REG_REPORT_0 + REPORT_LEN, r + REPORT_LEN,
-                                                 (s_slots - 1) * REPORT_LEN), TAG, "report");
-        n = s_slots;
-    }
+    ESP_RETURN_ON_ERROR(board_i2c_read_reg16(TAB5_ADDR_TOUCH, REG_REPORT_0, r, s_slots * REPORT_LEN), TAG, "report");
+    const int n = s_slots;
     for (int i = 0; i < n; i++) {
         const uint8_t *e = &r[i * REPORT_LEN];
         if (e[0] & 0x80) {   /* valid */
