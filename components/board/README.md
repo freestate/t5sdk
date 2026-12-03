@@ -1,0 +1,38 @@
+# board — Tab5 board support (HAL core)
+
+Internal I2C bus, the two PI4IOE5V6408 IO expanders (rails, reset lines), ESP32-C6
+power-up, INA226 power monitor and RX8130CE RTC. Every other SDK component builds on it.
+
+**Init:** `tab5_init()` does it in the right order. Manually:
+`board_c6_early_pins()` → `board_i2c_init()` → `board_power_init()` → `board_lcd_reset()`.
+
+## API overview
+
+| Area | Functions | Notes |
+|---|---|---|
+| I2C (G31/G32, 400 kHz, touch 100 kHz) | `board_i2c_read_reg/_reg16`, `board_i2c_write_reg/_write`, `board_i2c_probe` | Every transfer bounded by `CONFIG_TAB5_I2C_XFER_TIMEOUT_MS`. Thread-safe: one mutex serialises all `board_i2c` transfers and recoveries |
+| Bus health | `board_i2c_errors(addr)`, `board_i2c_recoveries()`, `board_i2c_recover_now()` | A timeout or a line held low triggers a rate-limited recovery (9 SCL clocks + STOP + controller reset) |
+| Expanders (read-only) | `board_iox_snapshot()`, `board_iox_level()`, `board_iox_present()` | Registers are private to this component |
+| Rails | `board_rail_set(rail, owner, on)`, `board_rail_users()` | SPK_EN, EXT5V_EN, USB5V_EN, WLAN_PWR_EN. On while any owner holds it; idempotent per owner |
+| Reset lines | `board_reset_line(line, asserted)`, `board_reset_asserted()`, `board_lcd_reset()` | LCD_RST released = input + pull-up (never driven high) |
+| ESP32-C6 | `board_c6_early_pins()`, `board_c6_power_on()` | RESET low → WLAN_PWR_EN → settle → SDIO pull-ups. `net_service_start()` calls it |
+| INA226 (0x41) | `board_ina226_init/_read/_id` | Battery side (2S pack), 5 mΩ shunt; current = shunt voltage / R |
+| RTC (0x32) | `board_rtc_status`, `board_rtc_get_utc`, `board_rtc_set_utc` | Stores UTC. `get_utc` rejects the time when VLF (backup power lost) is set |
+
+## Safe boot state
+
+`board_power_init()` sets every output the SDK owns on every boot, because the expanders keep
+their state across a P4 reset: speaker amp off, camera in reset, C6 off, USB-A VBUS off,
+EXT5V on (M5Stack default), internal antenna. Never touched: PWROFF_PULSE, CHG_EN, nCHG_QC_EN.
+
+## Kconfig
+
+`TAB5_I2C_FREQ_HZ`, `TAB5_I2C_XFER_TIMEOUT_MS`, `TAB5_I2C_RECOVER_MIN_MS`, `TAB5_C6_RAIL_SETTLE_MS`,
+`TAB5_LCD_RST_LOW_MS`, `TAB5_LCD_RST_SETTLE_MS`, LCD_RST drive mode.
+
+## Caveats
+
+- `esp_codec_dev` and `esp_video` (SCCB) use the bus handle directly (`board_i2c_bus()`); their
+  transfers are serialised by the IDF driver but not against a recovery.
+- `board_c6_early_pins()` must run first in `app_main` when esp_hosted is linked: its constructor
+  sets SDIO D3 (G8) high while the C6 has no power.
