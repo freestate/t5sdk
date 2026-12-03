@@ -4,7 +4,7 @@
 #include "font5x7.h"
 #include "esp_cache.h"
 #include "esp_log.h"
-#include "driver/ppa.h"
+#include "display.h"
 #include "sdkconfig.h"
 
 static uint16_t *s_fb;            /* current drawing target (visible, or hidden inside a frame) */
@@ -77,38 +77,23 @@ void gfx_target(uint16_t *buf, int w, int h)
     s_th = h;
 }
 
+_Static_assert((int)GFX_ROT_LANDSCAPE == (int)DISPLAY_LANDSCAPE && (int)GFX_ROT_PORTRAIT_CW == (int)DISPLAY_PORTRAIT,
+               "gfx rotation values must match display_orient_t");
+
 void gfx_set_rotation(gfx_rot_t r) { s_rot = r; }
 gfx_rot_t gfx_rotation(void) { return s_rot; }
 int gfx_w(void) { return s_rot == GFX_ROT_LANDSCAPE ? s_ph : s_pw; }
 int gfx_h(void) { return s_rot == GFX_ROT_LANDSCAPE ? s_pw : s_ph; }
 
-/*
- * Logical (x right, y down) -> physical portrait pixel (px, py).
- * Verified on hardware 2026-12-03 (UI_ROTATE_180=y):
- *   landscape  px = y,        py = PH-1-x
- *   portrait   px = PW-1-x,   py = PH-1-y   (Tab5 turned 90 deg CCW, content 90 deg CW)
- * UI_ROTATE_180=n flips both by 180 deg.
- */
+/* orientation mapping lives in the display component (one truth for every UI) */
 static inline void map(int x, int y, int *px, int *py)
 {
-#if CONFIG_UI_ROTATE_180
-    if (s_rot == GFX_ROT_LANDSCAPE) { *px = y; *py = s_ph - 1 - x; }
-    else                            { *px = s_pw - 1 - x; *py = s_ph - 1 - y; }
-#else
-    if (s_rot == GFX_ROT_LANDSCAPE) { *px = s_pw - 1 - y; *py = x; }
-    else                            { *px = x; *py = y; }
-#endif
+    display_to_native((display_orient_t)s_rot, x, y, px, py);
 }
 
 void gfx_from_native(int px, int py, int *x, int *y)
 {
-#if CONFIG_UI_ROTATE_180
-    if (s_rot == GFX_ROT_LANDSCAPE) { *y = px; *x = s_ph - 1 - py; }
-    else                            { *x = s_pw - 1 - px; *y = s_ph - 1 - py; }
-#else
-    if (s_rot == GFX_ROT_LANDSCAPE) { *y = s_pw - 1 - px; *x = py; }
-    else                            { *x = px; *y = py; }
-#endif
+    display_from_native((display_orient_t)s_rot, px, py, x, y);
 }
 
 void gfx_fill_rect(int x, int y, int w, int h, uint16_t c)
@@ -178,41 +163,12 @@ void gfx_blit_scaled(const uint16_t *src, int sw, int sh, int dx, int dy, int dw
 
 bool gfx_blit_ppa(const uint16_t *src, int sw, int sh, int dx, int dy, float scale)
 {
-    static ppa_client_handle_t client;
     if (!s_fb) {
         return false;
     }
-    if (!client) {
-        ppa_client_config_t cc = { .oper_type = PPA_OPERATION_SRM };
-        if (ppa_register_client(&cc, &client) != ESP_OK) {
-            ESP_LOGE("gfx", "PPA SRM client unavailable");
-            return false;
-        }
-    }
-    const int dw = (int)(sw * scale), dh = (int)(sh * scale);
-    /* physical top-left of the target block + rotation (PPA rotates counter-clockwise) */
-    int ox, oy;
-    ppa_srm_rotation_angle_t rot;
-#if CONFIG_UI_ROTATE_180
-    if (s_rot == GFX_ROT_LANDSCAPE) { rot = PPA_SRM_ROTATION_ANGLE_90;  ox = dy;               oy = s_ph - dx - dw; }
-    else                            { rot = PPA_SRM_ROTATION_ANGLE_180; ox = s_pw - dx - dw;   oy = s_ph - dy - dh; }
-#else
-    if (s_rot == GFX_ROT_LANDSCAPE) { rot = PPA_SRM_ROTATION_ANGLE_270; ox = s_pw - dy - dh;   oy = dx; }
-    else                            { rot = PPA_SRM_ROTATION_ANGLE_0;   ox = dx;               oy = dy; }
-#endif
-    ppa_srm_oper_config_t op = {
-        .in = { .buffer = src, .pic_w = sw, .pic_h = sh, .block_w = sw, .block_h = sh,
-                .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
-        .out = { .buffer = s_fb, .buffer_size = (uint32_t)s_pw * s_ph * 2, .pic_w = s_pw, .pic_h = s_ph,
-                 .block_offset_x = ox, .block_offset_y = oy, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
-        .rotation_angle = rot,
-        .scale_x = scale,
-        .scale_y = scale,
-        .mode = PPA_TRANS_MODE_BLOCKING,
-    };
-    esp_err_t e = ppa_do_scale_rotate_mirror(client, &op);
+    esp_err_t e = display_blit(s_fb, (display_orient_t)s_rot, src, sw, sh, dx, dy, scale);
     if (e != ESP_OK) {
-        ESP_LOGE("gfx", "PPA SRM failed: %s", esp_err_to_name(e));
+        ESP_LOGE("gfx", "PPA blit failed: %s", esp_err_to_name(e));
         return false;
     }
     return true;

@@ -11,7 +11,7 @@
 #include "post_report.h"
 #include "net.h"
 #include "systime.h"
-#include "ui_status.h"
+#include "post_ui.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
@@ -118,7 +118,7 @@ static void act_connect(int it)
         pd[i] = details[i];
     }
     post_fact_live(it, "State", "choose a network");
-    int k = ui_status_choose("Choose Wi-Fi network", pn, pd, n, 120000);
+    int k = post_ui_choose("Choose Wi-Fi network", pn, pd, n, 120000);
     if (k < 0) {
         post_fact_live(it, "State", "cancelled");
         return;
@@ -128,7 +128,7 @@ static void act_connect(int it)
     if (aps[k].secured) {
         char title[64];
         snprintf(title, sizeof(title), "Password for %.32s", aps[k].ssid);
-        if (!ui_status_input(title, pass, sizeof(pass), true, 300000)) {
+        if (!post_ui_input(title, pass, sizeof(pass), true, 300000)) {
             post_fact_live(it, "State", "cancelled");
             return;
         }

@@ -13,4 +13,11 @@ menu "Tab5 display (ST7121 MIPI-DSI)"
         default 80
         range 1 100
 
+    config DISPLAY_LANDSCAPE_ROT180
+        bool "Landscape is the panel rotated by 180 deg (Tab5: yes)"
+        default y
+        help
+            y = upright landscape on the Tab5 with the USB-C side down
+            (verified on hardware 2026-12-03). Portrait follows from it.
+
 endmenu

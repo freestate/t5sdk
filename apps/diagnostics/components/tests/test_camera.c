@@ -14,7 +14,7 @@
 #include "post_report.h"
 #include "camera.h"
 #include "board.h"
-#include "ui_status.h"
+#include "post_ui.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
@@ -35,8 +35,8 @@ static void act_live(int it)
         post_fact_live(it, "Live view", "start failed: %s", esp_err_to_name(e));
         return;
     }
-    ui_status_exclusive(true);
-    ui_status_live_buttons(btn, B_N);
+    post_ui_exclusive(true);
+    post_ui_buttons(btn, B_N);
     float gr0, gb0;
     camera_get_white_balance(&gr0, &gb0);
     int64_t t0 = esp_timer_get_time(), t_fps = t0;
@@ -47,7 +47,7 @@ static void act_live(int it)
     bool done = false;
     while (!done && !post_action_cancelled() && esp_timer_get_time() - t0 < LIVE_MAX_US) {
         /* colour controls act immediately on the ISP */
-        int k = ui_status_live_button_poll();
+        int k = post_ui_button_poll();
         if (k >= 0) {
             float gr, gb;
             camera_get_white_balance(&gr, &gb);
@@ -74,7 +74,7 @@ static void act_live(int it)
         float gr, gb;
         camera_get_white_balance(&gr, &gb);
         snprintf(cap, sizeof(cap), "%.1f fps   WB red %.2f  blue %.2f", fps, gr, gb);
-        ui_status_show_frame(f.pixels, f.width, f.height, cap);
+        post_ui_show_frame(f.pixels, f.width, f.height, cap);
         camera_release(&f);
         int64_t now = esp_timer_get_time();
         show_us += now - t_show;
@@ -87,7 +87,7 @@ static void act_live(int it)
         }
     }
     camera_stop();
-    ui_status_exclusive(false);
+    post_ui_exclusive(false);
 
     /* keep the colour settings: save whenever they changed */
     float gr, gb;
@@ -130,7 +130,7 @@ static void act_wb(int it)
         post_fact_live(it, "White balance", "start failed");
         return;
     }
-    ui_status_exclusive(true);
+    post_ui_exclusive(true);
     const float warm = 1.0f - CONFIG_CAMERA_WB_WARMTH_PCT / 100.0f;
     float gr, gb, r = 0, g = 0, b = 0, ar = 0, ag = 0, ab = 0;
     camera_get_white_balance(&gr, &gb);
@@ -155,7 +155,7 @@ static void act_wb(int it)
         fails = 0;
         centre_mean(&f, &r, &g, &b);
         snprintf(cap, sizeof(cap), "WB: fill centre with WHITE paper  R%.3f G%.3f B%.3f", r, g, b);
-        ui_status_show_frame(f.pixels, f.width, f.height, cap);
+        post_ui_show_frame(f.pixels, f.width, f.height, cap);
         camera_release(&f);
         if (settle > 0) {               /* let ISP + AE settle after a change */
             settle--;
@@ -186,7 +186,7 @@ static void act_wb(int it)
         step++;
     }
     camera_stop();
-    ui_status_exclusive(false);
+    post_ui_exclusive(false);
     if (post_action_cancelled()) {
         post_fact_live(it, "White balance", "cancelled, R %.2f B %.2f not saved", gr, gb);
         return;

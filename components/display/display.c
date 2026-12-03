@@ -5,6 +5,7 @@
 #include <string.h>
 #include "display.h"
 #include "esp_cache.h"
+#include "driver/ppa.h"
 #include "st7121_init.h"
 #include "board.h"
 #include "esp_log.h"
@@ -174,4 +175,79 @@ esp_err_t display_init(void)
 err:
     cleanup();
     return ret;
+}
+
+/* ---- orientation (verified on hardware 2026-12-03, ROT180 = y) -------------
+ *   landscape  px = y,        py = H-1-x
+ *   portrait   px = W-1-x,    py = H-1-y   (Tab5 turned 90 deg CCW, content 90 deg CW)
+ * ROT180 = n turns both by 180 deg. W x H = native 720 x 1280. */
+#define PW TAB5_LCD_H_RES
+#define PH TAB5_LCD_V_RES
+
+int display_logical_width(display_orient_t o)  { return o == DISPLAY_LANDSCAPE ? PH : PW; }
+int display_logical_height(display_orient_t o) { return o == DISPLAY_LANDSCAPE ? PW : PH; }
+
+void display_to_native(display_orient_t o, int x, int y, int *px, int *py)
+{
+#if CONFIG_DISPLAY_LANDSCAPE_ROT180
+    if (o == DISPLAY_LANDSCAPE) { *px = y; *py = PH - 1 - x; }
+    else                        { *px = PW - 1 - x; *py = PH - 1 - y; }
+#else
+    if (o == DISPLAY_LANDSCAPE) { *px = PW - 1 - y; *py = x; }
+    else                        { *px = x; *py = y; }
+#endif
+}
+
+void display_from_native(display_orient_t o, int px, int py, int *x, int *y)
+{
+#if CONFIG_DISPLAY_LANDSCAPE_ROT180
+    if (o == DISPLAY_LANDSCAPE) { *y = px; *x = PH - 1 - py; }
+    else                        { *x = PW - 1 - px; *y = PH - 1 - py; }
+#else
+    if (o == DISPLAY_LANDSCAPE) { *y = PW - 1 - px; *x = py; }
+    else                        { *x = px; *y = py; }
+#endif
+}
+
+esp_err_t display_blit(uint16_t *fb, display_orient_t o, const uint16_t *src, int sw, int sh, int x, int y,
+                       float scale)
+{
+    static ppa_client_handle_t client;
+    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    if (!client) {
+        ppa_client_handle_t c = NULL;
+        ppa_client_config_t cc = { .oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 4 };
+        ESP_RETURN_ON_ERROR(ppa_register_client(&cc, &c), TAG, "PPA SRM client");
+        taskENTER_CRITICAL(&mux);
+        if (!client) {
+            client = c;
+            c = NULL;
+        }
+        taskEXIT_CRITICAL(&mux);
+        if (c) {
+            ppa_unregister_client(c);
+        }
+    }
+    const int dw = (int)(sw * scale), dh = (int)(sh * scale);
+    /* native top-left of the target block + rotation (the PPA rotates counter-clockwise) */
+    int ox, oy;
+    ppa_srm_rotation_angle_t rot;
+#if CONFIG_DISPLAY_LANDSCAPE_ROT180
+    if (o == DISPLAY_LANDSCAPE) { rot = PPA_SRM_ROTATION_ANGLE_90;  ox = y;           oy = PH - x - dw; }
+    else                        { rot = PPA_SRM_ROTATION_ANGLE_180; ox = PW - x - dw; oy = PH - y - dh; }
+#else
+    if (o == DISPLAY_LANDSCAPE) { rot = PPA_SRM_ROTATION_ANGLE_270; ox = PW - y - dh; oy = x; }
+    else                        { rot = PPA_SRM_ROTATION_ANGLE_0;   ox = x;           oy = y; }
+#endif
+    ppa_srm_oper_config_t op = {
+        .in = { .buffer = src, .pic_w = sw, .pic_h = sh, .block_w = sw, .block_h = sh,
+                .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
+        .out = { .buffer = fb, .buffer_size = (uint32_t)PW * PH * 2, .pic_w = PW, .pic_h = PH,
+                 .block_offset_x = ox, .block_offset_y = oy, .srm_cm = PPA_SRM_COLOR_MODE_RGB565 },
+        .rotation_angle = rot,
+        .scale_x = scale,
+        .scale_y = scale,
+        .mode = PPA_TRANS_MODE_BLOCKING,
+    };
+    return ppa_do_scale_rotate_mirror(client, &op);
 }

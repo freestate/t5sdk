@@ -1,9 +1,0 @@
-menu "Tab5 POST: status screen"
-
-    config UI_ROTATE_180
-        bool "Rotate landscape status screen by 180 degrees"
-        default y
-        help
-            y = correct orientation on the Tab5 (verified on hardware, 2026-12-03).
-
-endmenu

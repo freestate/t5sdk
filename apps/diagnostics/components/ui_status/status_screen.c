@@ -19,6 +19,7 @@
 #include "gfx.h"
 #include "ui_internal.h"
 #include "post_report.h"
+#include "post_ui.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
@@ -72,6 +73,19 @@ esp_err_t ui_display_init(void)
     ESP_RETURN_ON_ERROR(display_init(), TAG, "display");
     const display_info_t *d = display_info();
     gfx_bind(d->fb[0], d->fb[1], d->width, d->height, display_flip);
+
+    /* tests reach the screen only through post_ui.h */
+    static const post_ui_t k_ui = {
+        .choose = ui_status_choose,
+        .input = ui_status_input,
+        .exclusive = ui_status_exclusive,
+        .show_frame = ui_status_show_frame,
+        .buttons = ui_status_live_buttons,
+        .button_poll = ui_status_live_button_poll,
+        .key_scale = ui_status_key_scale,
+        .set_key_scale = ui_status_set_key_scale,
+    };
+    post_ui_register(&k_ui);
     return ESP_OK;
 }     /* a test owns the screen (e.g. camera live view) */
 

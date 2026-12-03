@@ -29,6 +29,35 @@ const display_info_t *display_info(void);
 void display_flip(uint16_t *buf);
 void display_backlight(int percent);
 
+/* ---- orientation ----------------------------------------------------------
+ * The panel is portrait (720x1280). Apps draw in a logical frame:
+ *   DISPLAY_LANDSCAPE 1280x720 (USB-C side down, verified upright on hardware)
+ *   DISPLAY_PORTRAIT  720x1280 (Tab5 turned 90 deg counter-clockwise)
+ * CONFIG_DISPLAY_LANDSCAPE_ROT180 = y matches the Tab5 (verified 2026-12-03).
+ * All mapping between logical and panel coordinates lives here, so every UI
+ * (diagnostics renderer, LVGL port) agrees on which way is up. */
+typedef enum {
+    DISPLAY_LANDSCAPE = 0,
+    DISPLAY_PORTRAIT,
+} display_orient_t;
+
+int display_logical_width(display_orient_t o);
+int display_logical_height(display_orient_t o);
+/** Logical (x right, y down) -> native panel pixel. */
+void display_to_native(display_orient_t o, int x, int y, int *px, int *py);
+/** Native panel pixel (e.g. a touch point) -> logical. */
+void display_from_native(display_orient_t o, int px, int py, int *x, int *y);
+
+/**
+ * Hardware blit (PPA scale-rotate): RGB565 image `src` (sw x sh, row-major),
+ * scaled by `scale` (multiple of 1/16), top-left at logical (x, y), into frame
+ * buffer `fb`. The PPA writes memory directly (no CPU cache involved for the
+ * target). `src` must be in memory the DMA sees: write back CPU-written data
+ * first (esp_cache_msync C2M). Blocking. Thread-safe.
+ */
+esp_err_t display_blit(uint16_t *fb, display_orient_t o, const uint16_t *src, int sw, int sh, int x, int y,
+                       float scale);
+
 #ifdef __cplusplus
 }
 #endif

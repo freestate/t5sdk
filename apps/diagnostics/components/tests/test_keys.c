@@ -5,26 +5,26 @@
 #include <string.h>
 #include "tests.h"
 #include "post_report.h"
-#include "ui_status.h"
+#include "post_ui.h"
 
 static const char *G = "Display";
 static const char *N = "On-screen keys";
 
 static void show_scale(int it)
 {
-    post_fact_live(it, "Key height", "%d %% (stored)", ui_status_key_scale());
+    post_fact_live(it, "Key height", "%d %% (stored)", post_ui_key_scale());
 }
 
 static void act_test(int it)
 {
     static char text[64];
     text[0] = 0;
-    bool ok = ui_status_input("Keyboard test - type anything", text, sizeof(text), false, 300000);
+    bool ok = post_ui_input("Keyboard test - type anything", text, sizeof(text), false, 300000);
     post_fact_live(it, "Last input", "%s", ok ? (text[0] ? text : "(empty)") : "(cancelled)");
 }
 
-static void act_smaller(int it) { ui_status_set_key_scale(ui_status_key_scale() - 10); show_scale(it); }
-static void act_larger(int it)  { ui_status_set_key_scale(ui_status_key_scale() + 10); show_scale(it); }
+static void act_smaller(int it) { post_ui_set_key_scale(post_ui_key_scale() - 10); show_scale(it); }
+static void act_larger(int it)  { post_ui_set_key_scale(post_ui_key_scale() + 10); show_scale(it); }
 
 void test_keys_init(void *arg)
 {
