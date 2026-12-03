@@ -6,6 +6,7 @@
 #include "probes.h"
 #include "post_report.h"
 #include "board.h"
+#include "kbd.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "driver/gpio.h"
@@ -96,174 +97,57 @@ void probe_sdcard(void *arg)
     probe_sdmmc_unlock();
 }
 
-/* ---- Tab5 Keyboard: I2C on G0 (SDA) / G1 (SCL), INT on G50 ---------------
- * Verified on hardware: the A164 keyboard answers at 0x6D and holds INT low.
- * The bus stays installed after the boot probe so probe_keyboard_poll() can
- * detect hot-plug / unplug cheaply.
- */
-static i2c_master_bus_handle_t s_kbd_bus;
+/* ---- Tab5 Keyboard: driver in components/kbd, this only reports it ------ */
 static int s_kbd_idx = -1;      /* result slot in the POST registry */
-static int s_kbd_addr = -1;     /* last address that answered */
-static volatile bool s_kbd_ready;
-static bool s_kbd_present;      /* last reported presence */
+static uint32_t s_kbd_seen;     /* kbd_presence_changes() last reported */
 
-static int kbd_find(void)
+static void kbd_report(uint32_t dur)
 {
-    if (CONFIG_POST_KBD_I2C_ADDR) {
-        return i2c_master_probe(s_kbd_bus, CONFIG_POST_KBD_I2C_ADDR, CONFIG_TAB5_I2C_XFER_TIMEOUT_MS) == ESP_OK
-               ? CONFIG_POST_KBD_I2C_ADDR : -1;
-    }
-    /* fast path: the address that answered before */
-    if (s_kbd_addr >= 0 && i2c_master_probe(s_kbd_bus, s_kbd_addr, CONFIG_TAB5_I2C_XFER_TIMEOUT_MS) == ESP_OK) {
-        return s_kbd_addr;
-    }
-    for (uint8_t a = 0x08; a < 0x78; a++) {
-        if (i2c_master_probe(s_kbd_bus, a, CONFIG_TAB5_I2C_XFER_TIMEOUT_MS) == ESP_OK) {
-            return a;
-        }
-    }
-    return -1;
-}
-
-static void kbd_report(int found, uint32_t dur)
-{
-    int int_lvl = gpio_get_level(TAB5_KBD_INT);
-    post_status_t st = found >= 0 ? POST_OK : POST_NOT_FITTED;
+    const bool present = kbd_present();
+    const int int_lvl = kbd_int_level();
     if (s_kbd_idx < 0) {
-        s_kbd_idx = found >= 0
-            ? post_add(G, "Keyboard", st, dur, "PRESENT @0x%02X on G0/G1, INT G50=%d", found, int_lvl)
-            : post_add(G, "Keyboard", st, dur, "no I2C responder on G0/G1, INT G50=%d", int_lvl);
-    } else if (found >= 0) {
-        post_set(s_kbd_idx, st, "PRESENT @0x%02X on G0/G1, INT G50=%d (hot-plug)", found, int_lvl);
+        s_kbd_idx = present
+            ? post_add(G, "Keyboard", POST_OK, dur, "PRESENT @0x%02X on G0/G1, INT G50=%d", kbd_addr(), int_lvl)
+            : post_add(G, "Keyboard", POST_NOT_FITTED, dur, "no keyboard @0x%02X on G0/G1, INT G50=%d", kbd_addr(),
+                       int_lvl);
+    } else if (present) {
+        post_set(s_kbd_idx, POST_OK, "PRESENT @0x%02X on G0/G1, INT G50=%d (hot-plug)", kbd_addr(), int_lvl);
     } else {
-        post_set(s_kbd_idx, st, "removed; INT G50=%d", int_lvl);
+        post_set(s_kbd_idx, POST_NOT_FITTED, "removed; INT G50=%d", int_lvl);
     }
-    if (found >= 0) {
-        s_kbd_addr = found;
-    }
-    s_kbd_present = found >= 0;
-    post_fact(s_kbd_idx, "Present", "%s", found >= 0 ? "yes" : "no");
-    if (found >= 0) {
-        post_fact(s_kbd_idx, "I2C address", "0x%02X (A164 = 0x6D)", found);
-    }
-    post_fact(s_kbd_idx, "INT (G50)", "%s", int_lvl ? "HIGH (no keyboard)" : "LOW (keyboard holds it)");
+    post_fact(s_kbd_idx, "Present", "%s", present ? "yes" : "no");
+    post_fact(s_kbd_idx, "I2C address", "0x%02X (A164)", kbd_addr());
+    post_fact(s_kbd_idx, "INT (G50)", "%s", int_lvl ? "HIGH" : "LOW");
     post_fact(s_kbd_idx, "Bus", "I2C1, SDA G0, SCL G1");
-    post_fact(s_kbd_idx, "Hot-plug", "polled every 1 s");
+    post_fact(s_kbd_idx, "Hot-plug", "kbd task, ACK check every 1 s");
 }
 
 void probe_keyboard(void *arg)
 {
     (void)arg;
     int64_t t0 = esp_timer_get_time();
-
-    gpio_config_t intc = {
-        .pin_bit_mask = BIT64(TAB5_KBD_INT),
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-    };
-    gpio_config(&intc);
-
-    if (!board_i2c_bus_recover(TAB5_KBD_SDA, TAB5_KBD_SCL)) {
-        s_kbd_idx = post_add(G, "Keyboard", POST_NOT_FITTED, ms_since(t0),
-                             "G0/G1 not idle (stuck low), INT=%d", gpio_get_level(TAB5_KBD_INT));
-        return;   /* no hot-plug polling on a stuck bus */
-    }
-
-    i2c_master_bus_config_t cfg = {
-        .i2c_port = TAB5_KBD_I2C_PORT,
-        .sda_io_num = TAB5_KBD_SDA,
-        .scl_io_num = TAB5_KBD_SCL,
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
-    };
-    esp_err_t e = i2c_new_master_bus(&cfg, &s_kbd_bus);
+    esp_err_t e = kbd_init();
     if (e != ESP_OK) {
-        s_kbd_idx = post_add(G, "Keyboard", POST_WARN, ms_since(t0), "I2C%d init: %s",
-                             TAB5_KBD_I2C_PORT, esp_err_to_name(e));
+        s_kbd_idx = post_add(G, "Keyboard", e == ESP_ERR_INVALID_STATE ? POST_NOT_FITTED : POST_WARN, ms_since(t0),
+                             "keyboard bus: %s", esp_err_to_name(e));
         return;
     }
-    kbd_report(kbd_find(), ms_since(t0));
-    s_kbd_ready = true;
+    /* give the task its first presence check */
+    for (int i = 0; i < 20 && kbd_presence_changes() == 0 && !kbd_present(); i++) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    s_kbd_seen = kbd_presence_changes();
+    kbd_report(ms_since(t0));
 }
 
 bool probe_keyboard_poll(void)
 {
-    if (!s_kbd_ready) {
+    if (s_kbd_idx < 0 || !kbd_ready() || kbd_presence_changes() == s_kbd_seen) {
         return false;
     }
-    bool was = s_kbd_present;
-    int found = kbd_find();
-    bool now = found >= 0;
-    if (now == was) {
-        return false;
-    }
-    ESP_LOGI(TAG, "keyboard %s", now ? "plugged in" : "removed");
-    kbd_report(found, 0);
+    s_kbd_seen = kbd_presence_changes();
+    kbd_report(0);
     return true;
-}
-
-/*
- * Text input from the A164 keyboard: "string mode" (M5Stack protocol, see
- * M5Tab5-Keyboard-UserDemo, MIT): REG 0x10 = 2, INT_STA (0x01) bit2 = chars
- * pending, EVENT_NUM (0x02), per event CHAR_EVENT_LEN (0x40) and
- * CHAR_EVENT_BASE (0x50) = [modifier, chars...], INT_STA cleared by writing 0.
- */
-static i2c_master_dev_handle_t s_kbd_dev;
-static bool s_kbd_string_mode;
-
-static esp_err_t kbd_rd(uint8_t reg, uint8_t *b, size_t n)
-{
-    return i2c_master_transmit_receive(s_kbd_dev, &reg, 1, b, n, CONFIG_TAB5_I2C_XFER_TIMEOUT_MS);
-}
-
-static esp_err_t kbd_wr(uint8_t reg, uint8_t v)
-{
-    uint8_t b[2] = { reg, v };
-    return i2c_master_transmit(s_kbd_dev, b, 2, CONFIG_TAB5_I2C_XFER_TIMEOUT_MS);
-}
-
-int probe_keyboard_read_chars(char *out, int max)
-{
-    if (!s_kbd_ready || !s_kbd_present || max <= 1) {
-        s_kbd_string_mode = false;   /* re-arm after a re-plug */
-        return 0;
-    }
-    if (!s_kbd_dev) {
-        i2c_device_config_t dc = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = s_kbd_addr,
-                                   .scl_speed_hz = 100000 };
-        if (i2c_master_bus_add_device(s_kbd_bus, &dc, &s_kbd_dev) != ESP_OK) {
-            return 0;
-        }
-    }
-    if (!s_kbd_string_mode) {
-        if (kbd_wr(0x10, 2) != ESP_OK) {
-            return 0;
-        }
-        kbd_wr(0x01, 0);
-        s_kbd_string_mode = true;
-        ESP_LOGI(TAG, "keyboard: string mode on");
-    }
-    uint8_t sta = 0, cnt = 0;
-    if (kbd_rd(0x01, &sta, 1) != ESP_OK || !(sta & 0x04)) {
-        return 0;
-    }
-    int n = 0;
-    if (kbd_rd(0x02, &cnt, 1) == ESP_OK) {
-        for (int e = 0; e < cnt && e < 16; e++) {
-            uint8_t len = 0, buf[16];
-            if (kbd_rd(0x40, &len, 1) != ESP_OK || len == 0 || len > 15 || kbd_rd(0x50, buf, len + 1) != ESP_OK) {
-                break;
-            }
-            ESP_LOGI(TAG, "keyboard: mod 0x%02X len %u first 0x%02X", buf[0], len, buf[1]);   /* for key mapping */
-            for (int i = 1; i <= len && n < max - 1; i++) {
-                out[n++] = (char)buf[i];
-            }
-        }
-    }
-    kbd_wr(0x01, 0);
-    out[n] = 0;
-    return n;
 }
 
 /* ---- Battery / charger: INA226 (0x41) + charge lines on 0x44 ------------- */

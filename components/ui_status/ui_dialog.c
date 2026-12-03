@@ -19,7 +19,9 @@
 #include <string.h>
 #include "ui_status.h"
 #include "ui_internal.h"
-#include "probes.h"
+#include "kbd.h"
+#include "post_report.h"
+#include "esp_timer.h"
 #include "esp_log.h"
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
@@ -444,7 +446,7 @@ void ui_dialog_tick(void)
         return;
     }
     char chars[32];
-    if (probe_keyboard_read_chars(chars, sizeof(chars)) > 0) {
+    if (kbd_read(chars, sizeof(chars)) > 0) {
         type_text(chars);
         ui_redraw();
     }
@@ -459,11 +461,20 @@ static bool run(uint32_t timeout_ms)
     }
     xSemaphoreTake(s_d.done, 0);
     ui_redraw();
-    bool ok = xSemaphoreTake(s_d.done, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
-    if (!ok) {                                   /* timeout: close the dialog ourselves */
+    /* wait in slices: a cancelled action (post_action_cancel) closes its dialog too */
+    const int64_t end = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    bool ok = false;
+    while (!ok && !post_action_cancelled() && esp_timer_get_time() < end) {
+        ok = xSemaphoreTake(s_d.done, pdMS_TO_TICKS(100)) == pdTRUE;
+    }
+    if (!ok) {                                   /* timeout / cancel: close the dialog ourselves */
         ui_draw_lock();
-        s_d.type = D_NONE;
-        s_d.result = -1;
+        if (s_d.type != D_NONE) {                /* unless the user finished it just now */
+            s_d.type = D_NONE;
+            s_d.result = -1;
+        } else {
+            ok = true;
+        }
         ui_draw_unlock();
     }
     ui_redraw();
@@ -506,8 +517,7 @@ bool ui_status_input(const char *title, char *buf, size_t len, bool secret, uint
     s_d.pressed = T_NONE;
     s_d.type = D_INPUT;
     ui_draw_unlock();
-    char flush[32];
-    probe_keyboard_read_chars(flush, sizeof(flush));   /* drop keys typed before the dialog */
+    kbd_flush();                                       /* drop keys typed before the dialog */
     run(timeout_ms);
     ESP_LOGI(TAG, "input '%s' -> %s (%u chars)", title, s_d.result == 1 ? "OK" : "cancel", (unsigned)strlen(buf));
     return s_d.result == 1;

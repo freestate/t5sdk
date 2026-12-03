@@ -23,11 +23,6 @@ menu "Tab5 POST: probes"
         default 20000
         range 400 40000
 
-    config POST_KBD_I2C_ADDR
-        hex "Tab5 Keyboard I2C address (0 = accept any responder; A164 keyboard = 0x6D)"
-        default 0x0
-        range 0x0 0x77
-
     config POST_BATT_PRESENT_MV
         int "INA226 bus voltage above which a battery is considered present (mV)"
         default 5600

@@ -1,0 +1,21 @@
+menu "Tab5 Keyboard (A164)"
+
+    config KBD_I2C_ADDR
+        hex "I2C address of the Tab5 Keyboard"
+        default 0x6D
+        range 0x08 0x77
+
+    config KBD_POLL_MS
+        int "Event poll interval while the keyboard is present (ms)"
+        default 30
+        range 10 500
+        help
+            The G50 interrupt wakes the reader early; this is the fallback
+            interval (INT behaviour on key events is not verified yet).
+
+    config KBD_PRESENCE_MS
+        int "Hot-plug check interval (ms)"
+        default 1000
+        range 200 10000
+
+endmenu
