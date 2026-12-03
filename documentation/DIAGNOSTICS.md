@@ -1,0 +1,110 @@
+# t5sdk — diagnostics app (self-test)
+
+`apps/diagnostics` checks every chip and bus of an M5Stack Tab5 when it starts and shows the
+result on the screen. Use it to find out whether a unit works, before you blame your own code,
+and to attach a clear report to a bug report. It is a separate app, not part of the SDK.
+
+## 1. Flash it
+
+There are no ready-made binaries yet, so you build it once. Set up ESP-IDF and t5sdk as in
+[GETTING_STARTED.md](GETTING_STARTED.md) §1–3, then:
+
+```sh
+cd t5sdk/apps/diagnostics
+idf.py set-target esp32p4                 # once
+idf.py -p /dev/ttyACM0 build flash monitor
+```
+
+Flashing replaces whatever app was on the Tab5. Flash your own app again afterwards.
+
+## 2. What you see
+
+About **5 seconds** after power-on the status screen appears:
+
+- **Header:** `T5SDK POWER-ON SELF-TEST`.
+- **Tiles:** one per group — Core, Board, Display, IMU, Audio, Camera, ESP32-C6, Removable.
+  The colour is the worst result inside the group.
+- **Footer:** uptime and the totals: `OK` · `WARN` · `FAIL` · `N/F` (not fitted).
+
+Tap a tile to see its items, tap an item to see its details (measured values, IDs, some of
+them live) and its test buttons. `< BACK` goes up one level. Turn the Tab5 and the screen
+rotates.
+
+Wi-Fi and the network time start in the background after the screen is up; the ESP32-C6 >
+Wi-Fi item updates when they are done.
+
+### Results
+
+| Result | Colour | Meaning |
+|---|---|---|
+| `OK` / PASS | green | The part answered with the right ID and the check passed |
+| `WARN` | yellow | Works only partly, or a non-essential check failed (camera, audio, C6, Wi-Fi report problems as WARN). Read the details |
+| `FAIL` | red | The part is missing, gives a wrong ID, or the check failed |
+| `N/F` (not fitted) | grey | Optional hardware that is not there: microSD, Tab5 Keyboard, battery. **Not an error** |
+| SKIP | grey | Not run because something it depends on failed |
+
+Every check has a time limit. A part that hangs ends up as `FAIL` or `WARN`, never as a frozen screen.
+
+A healthy Tab5 without the keyboard shows **19 OK, 0 WARN, 0 FAIL, 1 N/F**.
+
+## 3. What is checked
+
+| Group | Item | Checks |
+|---|---|---|
+| Core | SoC | ESP32-P4 revision, cores, clock; licence and notices |
+| Core | Flash | 16 MB, chip ID, partitions |
+| Core | PSRAM | 32 MB present, write/read pattern test (4 MB) |
+| Board | I2C bus | Bus recovery if stuck, all expected chips answer (expanders, power monitor, RTC, touch, IMU, audio codecs) |
+| Board | IO expanders | Both expanders present, pin states, safe state applied |
+| Board | Power rails | Battery-side voltage (INA226), state of the 5 V outputs |
+| Board | RTC | RX8130CE answers, time valid, backup flag |
+| Display | Panel | ST7121 reset, MIPI-DSI link, frame buffers, backlight |
+| Display | Touch | Touch controller ID and resolution; tapping the tiles proves it |
+| Display | On-screen keys | The on-screen keyboard used for text input |
+| IMU | BMI270 | Chip ID, gravity ≈ 1000 mg, autorotate |
+| Audio | ES8388 codec, ES7210 mics | Both codecs answer |
+| Audio | Record & play | Ready for the sound test (see below) |
+| Camera | SC2356 | Sensor answers with its ID (camera released from reset) |
+| ESP32-C6 | ESP32-C6 | The Wi-Fi co-processor powers up and talks over SDIO |
+| ESP32-C6 | Wi-Fi | Link to the C6, saved network, connection, time from NTP |
+| Removable | microSD | Card present, size, bus speed |
+| Removable | Keyboard | Tab5 Keyboard accessory on the expansion port (hot-plug) |
+| Removable | Battery | Battery present, voltage |
+
+## 4. Tests you run by hand
+
+Some checks need you: open the item and tap its buttons.
+
+| Item | Buttons | What to expect |
+|---|---|---|
+| Audio > Record & play | `Tone 1 kHz`, `Record 5 s`, `Play`, `Vol -` / `Vol +` | A clear tone from the speaker; your recording played back. The level meters move while recording |
+| Camera > SC2356 | `Live view`, `White bal.`, `Warmer` / `Cooler` | A live picture. `White bal.`: point the camera at white paper; the result is saved on the device |
+| ESP32-C6 > Wi-Fi | `Connect`, `Forget` | Scan → pick a network → type the password → connected, with IP address and time |
+| Display > On-screen keys | `Test input`, `Keys -` / `Keys +` | The keyboard opens; `Keys -/+` changes the key size (saved) |
+| Board > I2C bus | `Recover bus` | Forces a bus recovery; all chips should answer again |
+
+The Wi-Fi password is stored on the device **in plain text** (NVS flash). `Forget` deletes it.
+Do not hand on a unit with a password you care about still stored.
+
+## 5. Reporting a problem
+
+At the end of the boot the app prints the whole result table to the USB serial port. With
+`idf.py -p /dev/ttyACM0 monitor` running, it looks like this:
+
+```
+post: OK         | Core     | SoC              | ESP32-P4 v1.3, 2 cores @ 360 MHz
+post: OK         | Board    | I2C bus          | 8/8 expected devices answer (camera in reset)
+post: NOT_FITTED | Removable | Keyboard        | no keyboard @0x6D on G0/G1, INT G50=1
+...
+post: items: OK 19  WARN 0  FAIL 0  NOT_FITTED/SKIPPED 1  => OK
+```
+
+For a bug report, copy the log from power-on to the `items:` line, plus a photo of any item
+that is not OK, and open an issue at <https://github.com/freestate/t5sdk/issues>.
+
+## 6. Limits
+
+- The touch check shows that the controller answers; whether touch works everywhere on the
+  screen is up to you (tap the tiles).
+- Headphone output, the USB-A port, RS-485, Grove and the rear M5-Bus header are not tested yet.
+  What is verified and what is still open is listed in [HARDWARE.md](HARDWARE.md).

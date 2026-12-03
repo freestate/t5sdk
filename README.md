@@ -15,7 +15,7 @@ Status: in development on ESP-IDF **v5.4**. Arduino support is planned (see
 | `components/` | The SDK: one ESP-IDF component per subsystem, each with a `README.md` |
 | `apps/diagnostics/` | Self-test (POST) app: checks every chip and bus, touch UI with live values and test actions |
 | `examples/hello_lvgl/` | Minimal LVGL app: button, slider, text field (touch or Tab5 Keyboard), autorotate |
-| `documentation/` | User docs: [getting started](documentation/GETTING_STARTED.md), [architecture](documentation/ARCHITECTURE.md), [API index](documentation/API.md), [hardware traps](documentation/HARDWARE_TRAPS.md), [hardware reference](documentation/HARDWARE.md) (pin map, verified status), [roadmap](documentation/ROADMAP.md) |
+| `documentation/` | User docs: [getting started](documentation/GETTING_STARTED.md), [diagnostics](documentation/DIAGNOSTICS.md), [architecture](documentation/ARCHITECTURE.md), [API index](documentation/API.md), [hardware traps](documentation/HARDWARE_TRAPS.md), [hardware reference](documentation/HARDWARE.md) (pin map, verified status), [roadmap](documentation/ROADMAP.md) |
 | `tools/` | `flash_stable.sh` (flash the latest release), `tab5_console.py` (drive the diagnostics console) |
 
 ## SDK components
@@ -75,6 +75,7 @@ Every probe runs under a deadline; absent optional hardware is "not fitted", nev
 Test actions: audio record/play/tone, camera live view and white balance, Wi-Fi connect,
 I2C bus recovery, on-screen keyboard. With `CONFIG_T5SDK_DEBUG_CONSOLE` the USB serial port
 accepts commands (`items`, `show`, `act`, `tap`, `tasks`, …), driven by `tools/tab5_console.py`.
+User guide (results, manual tests, bug reports): [documentation/DIAGNOSTICS.md](documentation/DIAGNOSTICS.md).
 
 ## Hardware notes the SDK takes care of
 
