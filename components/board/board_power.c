@@ -268,7 +268,7 @@ esp_err_t board_power_init(void)
 
 const char *board_iox_pin_name(int chip, int pin)
 {
-    /* docs/INTERFACE_LIST.md (verified directions on hardware 2026-12-03) */
+    /* documentation/HARDWARE.md (verified directions on hardware 2026-12-03) */
     static const char *const e1[8] = { "RF_SWITCH", "SPK_EN", "EXT5V_EN", "?", "LCD_RST", "TP_RST", "CAM_RST", "HP_DET" };
     static const char *const e2[8] = { "WLAN_PWR_EN", "?", "?", "USB5V_EN", "PWROFF_PULSE", "nCHG_QC_EN", "CHG_STAT", "CHG_EN" };
     if (pin < 0 || pin > 7) {

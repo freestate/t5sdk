@@ -22,7 +22,7 @@ __pycache__/
 *.log
 core.*
 
-# Local docs (not tracked for now)
+# Private notes (local only; user docs live in documentation/)
 docs/
 metadata/
 

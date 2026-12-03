@@ -5,8 +5,8 @@ touch display, 16 MB flash, 32 MB PSRAM) without fighting the hardware: every pe
 brought up in a verified order, bounded and thread-safe APIs, an LVGL port, and a
 self-test app that proves a unit works.
 
-Status: in development on ESP-IDF **v5.4**. Arduino support is planned (see `docs/SDK_PLAN.md`
-locally, or ask). Hardware notes are verified on a real Tab5 unless marked otherwise.
+Status: in development on ESP-IDF **v5.4**. Arduino support is planned (see
+[`documentation/ROADMAP.md`](documentation/ROADMAP.md)). Hardware notes are verified on a real Tab5 unless marked otherwise.
 
 ## Layout
 
@@ -15,6 +15,7 @@ locally, or ask). Hardware notes are verified on a real Tab5 unless marked other
 | `components/` | The SDK: one ESP-IDF component per subsystem, each with a `README.md` |
 | `apps/diagnostics/` | Self-test (POST) app: checks every chip and bus, touch UI with live values and test actions |
 | `examples/hello_lvgl/` | Minimal LVGL app: button, slider, text field (touch or Tab5 Keyboard), autorotate |
+| `documentation/` | User docs: [hardware reference](documentation/HARDWARE.md) (pin map, verified status), [roadmap](documentation/ROADMAP.md) |
 | `tools/` | `flash_stable.sh` (flash the latest release), `tab5_console.py` (drive the diagnostics console) |
 
 ## SDK components

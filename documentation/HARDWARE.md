@@ -1,0 +1,153 @@
+# M5Stack Tab5 — pin map and bus reference (hardware-checked)
+
+Verified against a real Tab5 (ESP32-P4 rev v1.3) with the t5sdk diagnostics app on ESP-IDF v5.4.2,
+last updated 2026-12-03. Each entry carries a status mark (legend below); what is still open and
+how to check it is listed in [Missing test points](#4-missing-test-points).
+
+"Factory state" = what the pins held when t5sdk first booted. Since the safe-state change t5sdk
+drives every pin it owns on each boot: SPK_EN low, CAM_RST low (camera init releases it),
+WLAN_PWR_EN low (C6 power-up switches it on), USB5V_EN low, EXT5V_EN high, RF switch low.
+
+**Status legend**
+
+| Mark | Meaning |
+|---|---|
+| ✅ | Verified on hardware: device answered with correct ID, or the function demonstrably worked |
+| 🟡 | Consistent only: register state / BSP agree, but the pin's *function* was not exercised |
+| ⬜ | Not tested yet |
+| ⚠️ | Discrepancy, or found on hardware but missing from the original list |
+
+---
+
+### 1. Internal I2C Bus (`G31` SDA, `G32` SCL) — ✅
+
+Bus scan at 400 kHz found: `0x10 0x28 0x32 0x36 0x40 0x41 0x43 0x44 0x55 0x68`.
+
+* **PI4IOE5V6408-1 (`0x43`) — GPIO Expander 1** (`RST` tied to `CHIP_PU`) — ✅ ID reg `0xA0` (mfr 5)
+  * `E1.P0`: `RF_INT_EXT_SWITCH` (`LOW` = internal 3D antenna, `HIGH` = external MMCX/SMA) — 🟡 output, factory state LOW
+  * `E1.P1`: `SPK_EN` (NS4150B speaker amplifier enable) — ✅ output, factory state HIGH; tone and playback audible with SPK_EN on (rail owner "audio")
+  * `E1.P2`: `EXT5V_EN` (5V power enable for M5-Bus, Ext.Port 10P, and HY2.0-4P) — 🟡 output, factory state HIGH
+  * `E1.P3`: ⚠️ **not in original list** — configured as output (factory state LOW), function unknown
+  * `E1.P4`: `LCD_RST` *(ST7121: drive low during reset, then input pull-up)* — ✅ pulsed low → released to input+PU, reads back HIGH, panel initialises and displays
+  * `E1.P5`: `TP_RST` (Touch reset) — 🟡 output; touch `0x55` answers after release (not proven that P5 alone gates it)
+  * `E1.P6`: `CAM_RST` (Camera reset) — ✅ output, factory state HIGH; with P6 low the sensor `0x36` does not answer, after release it answers with PID `0xEB52`
+  * `E1.P7`: `HP_DET` (3.5mm headphone jack detect input) — 🟡 input, read LOW (no headphones plugged)
+
+* **PI4IOE5V6408-2 (`0x44`) — GPIO Expander 2** (`RST` tied to `CHIP_PU`) — ✅ ID reg `0xA0` (mfr 5)
+  * `E2.P0`: `WLAN_PWR_EN` (Powers ESP32-C6 wireless module) — ✅ set HIGH → C6 enumerates over SDIO, Wi-Fi works (esp_hosted)
+  * `E2.P1`, `E2.P2`: ⚠️ **not in original list** — configured as inputs without pull resistors, function unknown
+  * `E2.P3`: `USB5V_EN` (USB-A Host 5V VBUS enable) — 🟡 output, factory state LOW
+  * `E2.P4`: `PWROFF_PLUSE` (System power-off pulse) — 🟡 output, LOW. **Deliberately never touched** by t5sdk
+  * `E2.P5`: `nCHG_QC_EN` (IP2326 Quick Charge enable, active low) — 🟡 output, factory state LOW (= QC enabled). t5sdk leaves it as found; M5Stack's reference init sets it HIGH (QC off) → open decision
+  * `E2.P6`: `CHG_STAT` (IP2326 charging status input) — 🟡 input; read 1 on one boot and 0 on the next, meaning not mapped
+  * `E2.P7`: `CHG_EN` (IP2326 charge enable) — 🟡 output, factory state HIGH
+
+* **ST7121 Touch (`0x55`)** — ✅ 16-bit reg `0x0000` = FW `1` → ST7121 variant (FW `3` would be ST7123). Interrupt on `G23` (`TP_INT`) — ⬜ configured as input, level shown live (Display > Touch); behaviour while touched not yet observed (t5sdk polls at 50 Hz)
+  * Touch input — ✅ resolution reg `0x0005..0x0008` = 720×1280, 10 slots; report at `0x0014` (7 bytes/point, bit7 = valid). Coordinates = native panel frame, **no mirroring** (verified by tapping tiles in landscape). Bus speed 100 kHz
+  * ⚠️ The **whole report** (all 10 slots) must be read: reading only slot 0 leaves ADV_INFO bit 3 set, the finger never lifts (verified: UI hung)
+* **BMI270 (`0x68`)**: 6-axis IMU — ✅ `CHIP_ID` = `0x24`. Interrupt to `PMS150G-U06` — ⬜
+  * Accelerometer — ✅ |g| = 999–1001 mg at rest (±2 g, 100 Hz). **Needs the 8 KB Bosch config image uploaded at init**; without it all axes read 0 (`INTERNAL_STATUS` 0x00 → 0x01 after upload)
+  * Axes (measured, matches M5Stack's "IMU orientation of axes" drawing): **+X up** in landscape (X=+994 mg upright); **−Y up** after turning the Tab5 90° counter-clockwise (Y=−917 mg); **+Z out of the back** (Z=−930 mg lying face-up)
+  * Autorotate — ✅ landscape ⇄ portrait (content 90° CW), switches after 0.6 s stable; keeps orientation while lying flat
+  * Gyroscope — ⬜ not enabled yet
+* **RX8130CE (`0x32`)**: RTC — ✅ responds, oscillator running, VLF clear. ✅ Time set from NTP (stored as UTC), read back at boot into the system clock (matches NTP to the second). Backup supply across power-off — ⬜. Interrupt to `PMS150G-U06` — ⬜
+* **INA226 (`0x41`)**: Bus voltage & current monitor — ✅ mfr `0x5449`, die `0x2260`; Vbus 8.31–8.37 V = **battery side** (2S pack). Shunt 5 mΩ (M5Tab5-UserDemo), current = shunt / R; sign (charge vs. discharge) — ⬜. Configured: avg 16, 1.1 ms
+* **ES8388 (`0x10`)**: Audio codec — ✅ ACK, `CONTROL1` = `0x06` (chip has no ID register)
+* **ES7210 (`0x40`)**: Mic ADC / AEC front-end — ✅ `CHIP_ID` = `7210`
+* **`0x36` — camera sensor** — ✅ reg16 `0x3107` = `0xEB52` = **SC202CS** (Espressif driver name; M5Stack calls it SC2356). Only answers while `CAM_RST` (E1.P6) is released
+* ⚠️ **`0x28` — not in original list**: unidentified. Reg8 `0x00..` reads `FD 4D 4D 4D …`. Candidate: the `PMS150G-U06` wake-up controller (unconfirmed)
+
+---
+
+### 2. High-Speed & Dedicated Peripheral Interfaces
+
+* **LCD (ST7121 — 720×1280 native, used as 1280×720 landscape, MIPI-DSI)** — ✅
+  * 2 data lanes @ 965 Mbps, DPI 70 MHz, D-PHY supply LDO_VO3 2.5 V (timings from Espressif BSP v1.3.4) — ✅ image shown
+  * Backlight (`LEDA`): `G22` (LEDC PWM) — ✅
+  * Orientation: landscape needs a **180° rotation** relative to t5sdk's initial mapping (`CONFIG_DISPLAY_LANDSCAPE_ROT180=y`, display component) — ✅; portrait (Tab5 turned 90° CCW) — ✅
+
+* **Camera (MIPI-CSI 24P)** — ✅ 1-lane RAW8 1280×720 → ISP → RGB565 live view, ~15 fps on screen. Custom IPA tuning (AWB off, manual white balance stored in NVS). XCLK not needed (G36 experiment unused)
+
+* **Audio I2S Bus (Shared by ES8388 & ES7210)** — ✅ 1 kHz tone and playback audible, microphone recording with levels (mic gain 37 dB), 16 kHz mono
+  * `MCLK`: `G30` | `SCLK`: `G27` | `LRCK`: `G29`
+  * `DSDIN` (ES8388 playback): `G26` | `ASDOUT` (ES7210 mic capture): `G28`
+
+* **ESP32-C6 Co-processor (SDIO2)** — ✅
+  * `SDIO2_D0`: `G11` | `SDIO2_D1`: `G10` | `SDIO2_D2`: `G9` | `SDIO2_D3`: `G8`
+  * `SDIO2_CMD`: `G13` | `SDIO2_CK`: `G12` — ✅ SDIO slave enumerated: OCR `0xA0FFFF00`, 2 IO functions, 20 MHz, 4-bit
+  * `RESET`: `G15` — ✅ held low during power-up, C6 boots after release. ⚠️ esp_hosted's Tab5 preset uses **active-low** reset; the Tab5 needs `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y`
+  * ⚠️ At boot the SDMMC driver (esp_hosted constructor) drives **`D3`/`G8` high** while the C6 is still unpowered → t5sdk releases G8 first thing in `app_main`
+  * Wi-Fi via esp_hosted 2.13 over SDIO @ 20 MHz — ✅ scan, connect, DHCP, NTP, reconnect. C6 co-processor firmware 1.4.1 (older than the host, esp_hosted warns)
+  * `IO2`: `G14` — 🟡 configured as input, reads LOW after C6 boot; role (handshake/IRQ?) not verified
+
+* **microSD Card Slot**
+  * **SDIO Mode**: `DAT0` `G39`, `DAT1` `G40`, `DAT2` `G41`, `DAT3` `G42`, `CLK` `G43`, `CMD` `G44` — ✅ 4-bit, 64 GB card (`SR64G`) enumerated @ 20 MHz. IO domain powered by LDO_VO4
+  * **SPI Mode**: `MISO` `G39`, `CS` `G42`, `SCK` `G43`, `MOSI` `G44` — ⬜
+
+* **USB Interfaces**
+  * `USB-C`: Device / Flashing / Serial + Power In — ✅ enumerates as `303a:1001` (USB-Serial/JTAG); flashing and serial log work
+  * `USB-A`: `USB2 OTG` Host, 5V switched via `USB5V_EN` — ⬜
+
+---
+
+### 3. External & Expansion Interfaces
+
+* **RS-485 (`HC1.25-6P`, SIT3088 transceiver)** — ⬜
+  * `TX`: `G20` | `RX`: `G21` | `DIR`: `G34` (6–24V `SYS_IN` power input)
+  * ⚠️ The Espressif BSP header defines `BSP_USB_POS` = `G20` and `BSP_USB_NEG` = `G19`. That overlaps RS-485 TX (`G20`) and M5-Bus MISO (`G19`). Check which is right
+
+* **HY2.0-4P (Grove Port.A)** — ⬜
+  * `G53` (Yellow), `G54` (White), `5V` (gated by `EXT5V_EN`), `GND`
+
+* **Ext.Port (`2.54-10P` — Tab5 Keyboard Port)** — ✅ with A164 Tab5 Keyboard
+  * `SDA`: `G0` | `SCL`: `G1` — ✅ keyboard answers at I2C **`0x6D`** (separate bus, I2C1). Without the keyboard: idle HIGH, no responder
+  * `INT`: `G50` — ✅ reads **LOW while the keyboard is connected**, HIGH when it is absent (internal pull-up)
+  * Hot-plug — ✅ plug and unplug detected within ~1 s (kbd task: ACK check on 0x6D every second)
+  * Typing — 🟡 "string mode" implemented (REG 0x10 = 2, events at 0x40/0x50); key codes of Backspace/Enter and INT behaviour on key presses not verified
+
+* **M5-Bus (Rear 30-Pin Header)** — ⬜
+  * **SPI**: `MOSI` `G18`, `MISO` `G19`, `SCK` `G5`
+  * **UARTs**: `TXD0` `G37` / `RXD0` `G38`, `PC_TX` `G6` / `PC_RX` `G7`
+  * **Internal I2C**: `SDA` `G31`, `SCL` `G32` — ✅ (same bus as §1)
+  * **GPIOs**: `G2`, `G3`, `G4`, `G16`, `G17` (`PB_IN`), `G35`, `G45`, `G47`, `G48`, `G51`, `G52` (`PB_OUT`)
+  * **Power/Reset**: `3V3`, `5V`, `BAT`, `HVIN`, `RST/EN`, `GND`
+
+---
+
+### 4. Missing test points
+
+What is still unverified, and what it takes to verify it.
+
+**Software only (can be added to the diagnostics app, no extra hardware):**
+
+| Item | Test |
+|---|---|
+| `TP_INT` `G23` | Shown live on Display > Touch: touch the screen and watch the level |
+| `TP_RST` `E1.P5` | Hold P5 LOW and check that `0x55` disappears from the bus while `LCD_RST` stays released |
+| `0x28` identity | Read more registers, then match against the PMS150G-U06 firmware / M5Stack schematic |
+| `IO2` `G14` | Log the level across C6 reset, boot and SDIO init to find its role |
+| BMI270 / RX8130 → PMS150G INT | Trigger an IMU or RTC interrupt, and check whether `0x28` (if it is the PMS150G) reports it |
+| RTC backup | Read the time back after a power-off (checks the backup supply) |
+| microSD SPI mode | Mount over SDSPI on `G39/G42/G43/G44` |
+
+**Needs someone at the device:**
+
+| Item | Test |
+|---|---|
+| `HP_DET` `E1.P7` | Plug and unplug headphones; P7 should toggle |
+| `CHG_STAT` `E2.P6` | Plug and unplug USB-C power; map the level to charging/not charging |
+| Headphone output (ES8388) | Plug in headphones and play the test tone (speaker path ✅) |
+| `CHG_EN` `E2.P7`, `nCHG_QC_EN` `E2.P5` | Toggle and watch the INA226 current / charger behaviour |
+
+**Needs extra hardware or a meter:**
+
+| Item | Test |
+|---|---|
+| `EXT5V_EN` `E1.P2` | Multimeter on the Grove / M5-Bus 5V pin, with P2 toggled |
+| `USB5V_EN` `E2.P3` + USB-A host | USB stick or keyboard on USB-A; VBUS should follow P3 |
+| `RF_INT_EXT_SWITCH` `E1.P0` | Wi-Fi RSSI with the internal vs external antenna (Wi-Fi works now; needs an MMCX antenna) |
+| RS-485 `G20/G21/G34` | Loopback or an RS-485 adapter. Also resolve the `G20`/`G19` conflict with the BSP |
+| Grove `G53/G54` | Loopback, or any Grove I2C unit |
+| M5-Bus SPI/UART/GPIO | Loopback jumpers on the rear header |
+| `PWROFF_PULSE` `E2.P4` | Only deliberately: pulsing it powers the device off |
+| Keyboard key events | String mode is implemented; verify Backspace/Enter codes and INT on key presses with the keyboard plugged in |
