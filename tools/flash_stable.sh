@@ -137,6 +137,12 @@ latest_stable_tag() {
         grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true
 }
 
+# project directory of the diagnostics app: apps/diagnostics since the SDK split,
+# the repository root in older tags
+app_dir() {
+    if [[ -f "$1/apps/diagnostics/CMakeLists.txt" ]]; then echo "$1/apps/diagnostics"; else echo "$1"; fi
+}
+
 build_tag() {
     local tag="$1" wt="$ROOT/build-stable/$1"
     if [[ ! -d "$wt" ]]; then
@@ -146,7 +152,8 @@ build_tag() {
     [[ "$(git -C "$wt" rev-parse HEAD)" == "$(git -C "$ROOT" rev-parse "$tag^{commit}")" ]] ||
         die "worktree $wt is not at $tag; remove it with: git worktree remove --force $wt"
     log "building $tag"
-    idf.py -C "$wt" -B "$wt/build" build >"$wt/build.log" 2>&1 ||
+    local proj; proj="$(app_dir "$wt")"
+    idf.py -C "$proj" -B "$wt/build" build >"$wt/build.log" 2>&1 ||
         { tail -30 "$wt/build.log" >&2; die "build of $tag failed (full log: $wt/build.log)"; }
     echo "$wt"
 }
@@ -172,7 +179,7 @@ if [[ $YES -ne 1 ]]; then
 fi
 
 log "flashing $TAG -> $BOARD"
-args=(-C "$WT" -B "$WT/build" -p "$BOARD" flash)
+args=(-C "$(app_dir "$WT")" -B "$WT/build" -p "$BOARD" flash)
 [[ $MONITOR -eq 1 ]] && args+=(monitor)
 idf.py "${args[@]}"
 log "done: $TAG flashed to $BOARD"
