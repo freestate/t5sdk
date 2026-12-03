@@ -152,6 +152,13 @@ bool board_c6_powered(void);
 /** Release RESET (G15) high: only without esp_hosted, which owns RESET otherwise. */
 esp_err_t board_c6_release_reset(void);
 
+/* ---- SDMMC controller (slot 0 microSD, slot 1 ESP32-C6) ------------------ */
+
+/** Hold while initialising or releasing an SDMMC slot (sdmmc_host_init / _init_slot /
+ *  _deinit_slot are not thread-safe). Used by net (esp_hosted) and storage. false on timeout. */
+bool board_sdmmc_lock(uint32_t timeout_ms);
+void board_sdmmc_unlock(void);
+
 /* ---- INA226 power monitor (0x41, battery side, 5 mOhm shunt) ------------ */
 
 typedef struct {

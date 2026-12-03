@@ -90,8 +90,11 @@ esp_err_t net_init(uint32_t timeout_ms)
     /* the C6 must be powered (board_c6_power_on: RESET low, rail, pull-ups) */
     ESP_RETURN_ON_FALSE(board_c6_powered(), ESP_ERR_INVALID_STATE, TAG, "C6 not powered");
 
-    /* the C6 has power now: start the transport, then connect */
+    /* the C6 has power now: start the transport (SDMMC slot 1; the controller is shared with
+     * the microSD slot, so initialise it under the board lock), then connect */
+    ESP_RETURN_ON_FALSE(board_sdmmc_lock(5000), ESP_ERR_TIMEOUT, TAG, "SDMMC busy");
     int r = esp_hosted_init();
+    board_sdmmc_unlock();
     ESP_RETURN_ON_FALSE(r == 0, ESP_FAIL, TAG, "esp_hosted_init failed (%d)", r);
     int r2 = esp_hosted_connect_to_slave();
     ESP_RETURN_ON_FALSE(r2 == 0, ESP_FAIL, TAG, "esp_hosted_connect_to_slave failed (%d)", r2);
