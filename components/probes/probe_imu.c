@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 
 static const char *G = "IMU";
+static const char *N = "BMI270";
 
 void probe_imu(void *arg)
 {
@@ -18,8 +19,9 @@ void probe_imu(void *arg)
     int64_t t0 = esp_timer_get_time();
     esp_err_t e = imu_init();
     if (e != ESP_OK) {
-        post_add(G, "BMI270 accel", POST_FAIL, (uint32_t)((esp_timer_get_time() - t0) / 1000),
-                 "init: %s", esp_err_to_name(e));
+        int it = post_item(G, N);
+        post_check(it, POST_FAIL, "Accel init", "%s", esp_err_to_name(e));
+        post_add(G, N, POST_FAIL, (uint32_t)((esp_timer_get_time() - t0) / 1000), "accelerometer init failed");
         return;
     }
     /* the first output after power-up is 0 / settling: give the filter 50 ms
@@ -37,13 +39,21 @@ void probe_imu(void *arg)
         vTaskDelay(pdMS_TO_TICKS(12));
     }
     uint32_t dt = (uint32_t)((esp_timer_get_time() - t0) / 1000);
+    int it = post_item(G, N);
+    post_check(it, POST_OK, "Config image", "8 KB uploaded, INTERNAL_STATUS ok");
+    post_fact(it, "Accel range", "+-2 g, 100 Hz, avg4");
     if (n == 0) {
-        post_add(G, "BMI270 accel", POST_FAIL, dt, "no samples");
+        post_check(it, POST_FAIL, "Gravity", "no samples");
+        post_add(G, N, POST_FAIL, dt, "no accelerometer samples");
         return;
     }
     int x = sum[0] / n, y = sum[1] / n, z = sum[2] / n;
     int mag = (int)sqrtf((float)x * x + (float)y * y + (float)z * z);
     /* at rest |g| = 1000 mg; allow +-20% (hand-held, tolerances) */
     post_status_t st = (mag > 800 && mag < 1200) ? POST_OK : (mag == 0 ? POST_FAIL : POST_WARN);
-    post_add(G, "BMI270 accel", st, dt, "|g|=%d mg (X%d Y%d Z%d)", mag, x, y, z);
+    post_check(it, st, "Gravity |g|", "%d mg (expect 1000 +-20%%)", mag);
+    post_fact(it, "Accel X/Y/Z", "%d / %d / %d mg", x, y, z);
+    post_fact(it, "Axes", "+X up landscape, -Y up portrait");
+    post_fact(it, "Gyroscope", "not enabled");
+    post_add(G, N, st, dt, "|g| = %d mg, autorotate on", mag);
 }

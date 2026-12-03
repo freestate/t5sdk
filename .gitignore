@@ -24,6 +24,7 @@ core.*
 
 # Local docs (not tracked for now)
 docs/
+metadata/
 
 # Device flash backups
 backup/

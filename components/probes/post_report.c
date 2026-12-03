@@ -3,19 +3,14 @@
 #include "post_report.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 
 static const char *TAG = "post";
 
-static post_result_t s_res[POST_MAX_RESULTS];
+/* ~46 KB: internal RAM so the registry works even if PSRAM is broken */
+static post_item_t s_items[POST_MAX_ITEMS];
 static size_t s_n;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t s_gen;
-
-uint32_t post_generation(void)
-{
-    return s_gen;
-}
 
 const char *post_status_str(post_status_t s)
 {
@@ -29,69 +24,251 @@ const char *post_status_str(post_status_t s)
     return "?";
 }
 
-int post_add(const char *group, const char *name, post_status_t st, uint32_t dur_ms,
-             const char *fmt, ...)
+int post_status_rank(post_status_t s)
 {
-    post_result_t r = { .status = st, .duration_ms = dur_ms };
-    strlcpy(r.group, group, sizeof(r.group));
-    strlcpy(r.name, name, sizeof(r.name));
-    if (fmt) {
-        va_list ap;
-        va_start(ap, fmt);
-        vsnprintf(r.detail, sizeof(r.detail), fmt, ap);
-        va_end(ap);
-    }
+    return s == POST_FAIL ? 2 : s == POST_WARN ? 1 : 0;
+}
 
-    switch (st) {
-    case POST_FAIL:
-        ESP_LOGE(TAG, "[%-4s] %-8s %-20s %s (%lu ms)", post_status_str(st), r.group, r.name, r.detail, (unsigned long)dur_ms);
-        break;
-    case POST_WARN:
-        ESP_LOGW(TAG, "[%-4s] %-8s %-20s %s (%lu ms)", post_status_str(st), r.group, r.name, r.detail, (unsigned long)dur_ms);
-        break;
-    default:
-        ESP_LOGI(TAG, "[%-4s] %-8s %-20s %s (%lu ms)", post_status_str(st), r.group, r.name, r.detail, (unsigned long)dur_ms);
-        break;
+static void log_line(post_status_t st, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void log_line(post_status_t st, const char *fmt, ...)
+{
+    char buf[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (st == POST_FAIL) {
+        ESP_LOGE(TAG, "%s", buf);
+    } else if (st == POST_WARN) {
+        ESP_LOGW(TAG, "%s", buf);
+    } else {
+        ESP_LOGI(TAG, "%s", buf);
     }
+}
 
-    int idx = -1;
+/* ---- items ----------------------------------------------------------------- */
+
+static int find_locked(const char *group, const char *name)
+{
+    for (size_t i = 0; i < s_n; i++) {
+        if (!strcmp(s_items[i].group, group) && !strcmp(s_items[i].name, name)) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+int post_find(const char *group, const char *name)
+{
     taskENTER_CRITICAL(&s_mux);
-    if (s_n < POST_MAX_RESULTS) {
-        idx = (int)s_n;
-        s_res[s_n++] = r;
+    int i = find_locked(group, name);
+    taskEXIT_CRITICAL(&s_mux);
+    return i;
+}
+
+int post_item(const char *group, const char *name)
+{
+    taskENTER_CRITICAL(&s_mux);
+    int i = find_locked(group, name);
+    if (i < 0 && s_n < POST_MAX_ITEMS) {
+        i = (int)s_n++;
+        post_item_t *it = &s_items[i];
+        memset(it, 0, sizeof(*it));
+        strlcpy(it->group, group, sizeof(it->group));
+        strlcpy(it->name, name, sizeof(it->name));
+        it->status = POST_OK;
         s_gen++;
     }
     taskEXIT_CRITICAL(&s_mux);
-    if (idx < 0) {
-        ESP_LOGW(TAG, "result table full, '%s' only logged", name);
+    if (i < 0) {
+        ESP_LOGE(TAG, "item table full, '%s/%s' dropped", group, name);
     }
-    return idx;
+    return i;
+}
+
+int post_add(const char *group, const char *name, post_status_t st, uint32_t dur_ms, const char *fmt, ...)
+{
+    char sum[72] = "";
+    if (fmt) {
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(sum, sizeof(sum), fmt, ap);
+        va_end(ap);
+    }
+    int i = post_item(group, name);
+    if (i < 0) {
+        log_line(st, "[%-4s] %-8s %-20s %s", post_status_str(st), group, name, sum);
+        return -1;
+    }
+    taskENTER_CRITICAL(&s_mux);
+    post_item_t *it = &s_items[i];
+    /* never hide an earlier failing check */
+    if (post_status_rank(st) >= post_status_rank(it->status)) {
+        it->status = st;
+    }
+    strlcpy(it->summary, sum, sizeof(it->summary));
+    it->duration_ms += dur_ms;
+    st = it->status;
+    s_gen++;
+    taskEXIT_CRITICAL(&s_mux);
+    log_line(st, "[%-4s] %-8s %-20s %s (%lu ms)", post_status_str(st), group, name, sum, (unsigned long)dur_ms);
+    return i;
 }
 
 int post_set(int idx, post_status_t st, const char *fmt, ...)
 {
-    char detail[sizeof(((post_result_t *)0)->detail)] = "";
+    char sum[72] = "";
     if (fmt) {
         va_list ap;
         va_start(ap, fmt);
-        vsnprintf(detail, sizeof(detail), fmt, ap);
+        vsnprintf(sum, sizeof(sum), fmt, ap);
         va_end(ap);
     }
-    int ret = -1;
-    post_result_t r;
+    if (idx < 0 || (size_t)idx >= post_count()) {
+        return -1;
+    }
     taskENTER_CRITICAL(&s_mux);
-    if (idx >= 0 && (size_t)idx < s_n) {
-        s_res[idx].status = st;
-        strlcpy(s_res[idx].detail, detail, sizeof(s_res[idx].detail));
-        r = s_res[idx];
-        s_gen++;
-        ret = 0;
+    post_item_t *it = &s_items[idx];
+    it->status = st;
+    strlcpy(it->summary, sum, sizeof(it->summary));
+    s_gen++;
+    taskEXIT_CRITICAL(&s_mux);
+    log_line(st, "[%-4s] %-8s %-20s %s (updated)", post_status_str(st), s_items[idx].group, s_items[idx].name, sum);
+    return 0;
+}
+
+void post_summary(int idx, const char *fmt, ...)
+{
+    if (idx < 0 || (size_t)idx >= post_count()) {
+        return;
+    }
+    char sum[72];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(sum, sizeof(sum), fmt, ap);
+    va_end(ap);
+    taskENTER_CRITICAL(&s_mux);
+    strlcpy(s_items[idx].summary, sum, sizeof(s_items[idx].summary));
+    s_gen++;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+void post_duration(int idx, uint32_t dur_ms)
+{
+    if (idx >= 0 && (size_t)idx < post_count()) {
+        taskENTER_CRITICAL(&s_mux);
+        s_items[idx].duration_ms += dur_ms;
+        taskEXIT_CRITICAL(&s_mux);
+    }
+}
+
+/* ---- facts ----------------------------------------------------------------- */
+
+/* returns true if the fact was newly added */
+static bool fact_put(int idx, int st, const char *label, const char *value, bool *item_changed)
+{
+    bool added = false;
+    *item_changed = false;
+    taskENTER_CRITICAL(&s_mux);
+    post_item_t *it = &s_items[idx];
+    int f = -1;
+    for (int k = 0; k < it->nfacts; k++) {
+        if (!strcmp(it->facts[k].label, label)) {
+            f = k;
+            break;
+        }
+    }
+    if (f < 0 && it->nfacts < POST_MAX_FACTS) {
+        f = it->nfacts++;
+        strlcpy(it->facts[f].label, label, sizeof(it->facts[f].label));
+        added = true;
+    }
+    if (f >= 0) {
+        if (strcmp(it->facts[f].value, value) || it->facts[f].status != st) {
+            strlcpy(it->facts[f].value, value, sizeof(it->facts[f].value));
+            it->facts[f].status = (int8_t)st;
+            s_gen++;
+        }
+        if (st != POST_NO_STATUS && post_status_rank((post_status_t)st) > post_status_rank(it->status)) {
+            it->status = (post_status_t)st;
+            *item_changed = true;
+        }
     }
     taskEXIT_CRITICAL(&s_mux);
-    if (ret == 0) {
-        ESP_LOGI(TAG, "[%-4s] %-8s %-20s %s (updated)", post_status_str(st), r.group, r.name, r.detail);
+    return added;
+}
+
+static bool idx_ok(int idx)
+{
+    return idx >= 0 && (size_t)idx < post_count();
+}
+
+void post_fact(int idx, const char *label, const char *fmt, ...)
+{
+    if (!idx_ok(idx)) {
+        return;
     }
-    return ret;
+    char v[44];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(v, sizeof(v), fmt, ap);
+    va_end(ap);
+    bool ch;
+    if (fact_put(idx, POST_NO_STATUS, label, v, &ch)) {
+        ESP_LOGI(TAG, "         %-8s %-20s   %-18s %s", s_items[idx].group, s_items[idx].name, label, v);
+    }
+}
+
+void post_check(int idx, post_status_t st, const char *label, const char *fmt, ...)
+{
+    if (!idx_ok(idx)) {
+        return;
+    }
+    char v[44];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(v, sizeof(v), fmt, ap);
+    va_end(ap);
+    bool ch;
+    fact_put(idx, st, label, v, &ch);
+    log_line(st, "  [%-4s] %-8s %-20s %-18s %s", post_status_str(st), s_items[idx].group, s_items[idx].name, label, v);
+}
+
+void post_fact_live(int idx, const char *label, const char *fmt, ...)
+{
+    if (!idx_ok(idx)) {
+        return;
+    }
+    char v[44];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(v, sizeof(v), fmt, ap);
+    va_end(ap);
+    bool ch;
+    fact_put(idx, POST_NO_STATUS, label, v, &ch);
+}
+
+void post_set_live(int idx, post_live_fn fn)
+{
+    if (idx_ok(idx)) {
+        s_items[idx].live = fn;
+    }
+}
+
+bool post_live_run(int idx)
+{
+    if (!idx_ok(idx) || !s_items[idx].live) {
+        return false;
+    }
+    s_items[idx].live(idx);
+    return true;
+}
+
+/* ---- reading --------------------------------------------------------------- */
+
+uint32_t post_generation(void)
+{
+    return s_gen;
 }
 
 size_t post_count(void)
@@ -102,12 +279,12 @@ size_t post_count(void)
     return n;
 }
 
-int post_get(size_t i, post_result_t *out)
+int post_get(size_t i, post_item_t *out)
 {
     int ok = -1;
     taskENTER_CRITICAL(&s_mux);
     if (i < s_n) {
-        *out = s_res[i];
+        *out = s_items[i];
         ok = 0;
     }
     taskEXIT_CRITICAL(&s_mux);
@@ -117,9 +294,9 @@ int post_get(size_t i, post_result_t *out)
 void post_tally(int *ok, int *warn, int *fail, int *nf)
 {
     *ok = *warn = *fail = *nf = 0;
-    post_result_t r;
-    for (size_t i = 0; post_get(i, &r) == 0; i++) {
-        switch (r.status) {
+    taskENTER_CRITICAL(&s_mux);
+    for (size_t i = 0; i < s_n; i++) {
+        switch (s_items[i].status) {
         case POST_OK:         (*ok)++; break;
         case POST_WARN:       (*warn)++; break;
         case POST_FAIL:       (*fail)++; break;
@@ -127,6 +304,7 @@ void post_tally(int *ok, int *warn, int *fail, int *nf)
         case POST_SKIPPED:    (*nf)++; break;
         }
     }
+    taskEXIT_CRITICAL(&s_mux);
 }
 
 post_status_t post_overall(void)
@@ -138,15 +316,21 @@ post_status_t post_overall(void)
 
 void post_log_summary(void)
 {
+    static post_item_t it;   /* 1.4 KB: keep off the stack */
     int ok, warn, fail, nf;
     post_tally(&ok, &warn, &fail, &nf);
     ESP_LOGI(TAG, "================ POST SUMMARY ================");
-    post_result_t r;
-    for (size_t i = 0; post_get(i, &r) == 0; i++) {
-        ESP_LOGI(TAG, "%-10s | %-8s | %-20s | %s", post_status_str(r.status), r.group, r.name, r.detail);
+    for (size_t i = 0; post_get(i, &it) == 0; i++) {
+        ESP_LOGI(TAG, "%-10s | %-8s | %-16s | %s", post_status_str(it.status), it.group, it.name, it.summary);
+        for (int k = 0; k < it.nfacts; k++) {
+            if (it.facts[k].status != POST_NO_STATUS && it.facts[k].status != POST_OK) {
+                ESP_LOGI(TAG, "%-10s |          |   %-14s | %s", post_status_str((post_status_t)it.facts[k].status),
+                         it.facts[k].label, it.facts[k].value);
+            }
+        }
     }
     ESP_LOGI(TAG, "----------------------------------------------");
-    ESP_LOGI(TAG, "OK %d  WARN %d  FAIL %d  NOT_FITTED/SKIPPED %d  => %s", ok, warn, fail, nf,
+    ESP_LOGI(TAG, "items: OK %d  WARN %d  FAIL %d  NOT_FITTED/SKIPPED %d  => %s", ok, warn, fail, nf,
              post_status_str(post_overall()));
     ESP_LOGI(TAG, "==============================================");
 }

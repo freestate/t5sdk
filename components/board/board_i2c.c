@@ -15,6 +15,12 @@ static const char *TAG = "board.i2c";
 #define MAX_DEVS         16
 
 static i2c_master_bus_handle_t s_bus;
+static bool s_recovered;
+
+bool board_i2c_was_recovered(void)
+{
+    return s_recovered;
+}
 static SemaphoreHandle_t s_dev_lock;
 static struct {
     uint8_t addr;
@@ -46,6 +52,9 @@ bool board_i2c_bus_recover(gpio_num_t sda, gpio_num_t scl)
     }
 
     ESP_LOGW(TAG, "bus not idle (SDA=%d SCL=%d), clocking out stuck slave", sda_lvl, scl_lvl);
+    if (sda == TAB5_I2C_SDA) {
+        s_recovered = true;
+    }
     for (int i = 0; i < 9 && !gpio_get_level(sda); i++) {
         gpio_set_level(scl, 0);
         esp_rom_delay_us(5);

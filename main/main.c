@@ -40,47 +40,68 @@ static void board_bringup(void *arg)
     int64_t t0 = esp_timer_get_time();
     esp_err_t e = board_i2c_init();
     if (e != ESP_OK) {
-        post_add("Board", "I2C master", POST_FAIL, ms_since(t0), "%s", esp_err_to_name(e));
+        int bus = post_item("Board", "I2C bus");
+        post_check(bus, POST_FAIL, "Master init", "%s", esp_err_to_name(e));
+        post_add("Board", "I2C bus", POST_FAIL, ms_since(t0), "I2C master init failed");
         return;
     }
 
     t0 = esp_timer_get_time();
     e = board_power_init();
-    post_add("Board", "IO expanders", e == ESP_OK ? POST_OK : POST_FAIL, ms_since(t0),
-             "0x43 %s, 0x44 %s", board_iox1()->present ? "up" : "MISSING",
-             board_iox2()->present ? "up" : "MISSING");
+    int iox = post_item("Board", "IO expanders");
+    post_check(iox, board_iox1()->present ? POST_OK : POST_FAIL, "0x43 init", "%s",
+               board_iox1()->present ? "present" : "MISSING");
+    post_check(iox, board_iox2()->present ? POST_OK : POST_FAIL, "0x44 init", "%s",
+               board_iox2()->present ? "present" : "MISSING");
+    post_duration(iox, ms_since(t0));
 
+    /* the panel reset belongs to the display, even though it runs over the expander */
     t0 = esp_timer_get_time();
     e = board_lcd_reset();
-    post_add("Board", "LCD_RST 0x43.P4", e == ESP_OK ? POST_OK : POST_FAIL, ms_since(t0),
-             "%s", e == ESP_OK ? "pulsed low, released to input+PU" : esp_err_to_name(e));
+    int panel = post_item("Display", "Panel");
+    post_check(panel, e == ESP_OK ? POST_OK : POST_FAIL, "LCD_RST (E1.P4)", "%s",
+               e == ESP_OK ? "low pulse, released to in+PU" : esp_err_to_name(e));
+    post_duration(panel, ms_since(t0));
 }
 
 static void display_bringup(void *arg)
 {
     (void)arg;
     int64_t t0 = esp_timer_get_time();
+    int panel = post_item("Display", "Panel");
     esp_err_t e = ui_display_init();
+    post_check(panel, e == ESP_OK ? POST_OK : POST_FAIL, "DSI bring-up", "%s",
+               e == ESP_OK ? "video stream running" : esp_err_to_name(e));
+    post_fact(panel, "Controller", "ST7121 (touch FW %d)", g_probe_touch_fw);
+    post_fact(panel, "Resolution", "720x1280 native, UI rotates");
+    post_fact(panel, "MIPI-DSI", "2 lanes @ %d Mbps", CONFIG_UI_LANE_BITRATE_MBPS);
+    post_fact(panel, "Pixel clock", "%d MHz, RGB565", CONFIG_UI_DPI_CLOCK_MHZ);
+    post_fact(panel, "D-PHY supply", "LDO_VO3 2.5 V");
+    post_fact(panel, "Backlight", "G22 LEDC PWM, %d %%", CONFIG_UI_BACKLIGHT_PERCENT);
+    post_fact(panel, "Init sequence", "BSP v1.3.4 ST7121 table");
+    post_fact(panel, "Framebuffer", "1 x 1.8 MB in PSRAM");
     if (e != ESP_OK) {
-        post_add("Display", "ST7121 DSI", POST_FAIL, ms_since(t0), "%s", esp_err_to_name(e));
+        post_add("Display", "Panel", POST_FAIL, ms_since(t0), "display bring-up failed");
         return;
     }
     if (g_probe_touch_fw >= 0 && g_probe_touch_fw != 1) {
-        post_add("Display", "ST7121 DSI", POST_WARN, ms_since(t0),
-                 "up, but touch FW %d suggests non-ST7121 panel", g_probe_touch_fw);
-    } else {
-        post_add("Display", "ST7121 DSI", POST_OK, ms_since(t0), "720x1280 2-lane %d Mbps, BL G22",
-                 CONFIG_UI_LANE_BITRATE_MBPS);
+        post_check(panel, POST_WARN, "Panel variant", "touch FW %d: not an ST7121?", g_probe_touch_fw);
     }
+    post_add("Display", "Panel", POST_OK, ms_since(t0), "ST7121 720x1280, DSI %d Mbps", CONFIG_UI_LANE_BITRATE_MBPS);
 
     t0 = esp_timer_get_time();
+    int tp = post_item("Display", "Touch");
     e = touch_init();
     if (e == ESP_OK) {
         uint16_t mx, my;
         touch_get_resolution(&mx, &my);
-        post_add("Display", "Touch input", POST_OK, ms_since(t0), "ST712x @0x55, %ux%u", mx, my);
+        post_check(tp, POST_OK, "Touch input", "%ux%u, native frame", mx, my);
+        post_fact(tp, "Read mode", "polled 50 Hz (TP_INT G23 unused)");
+        post_fact(tp, "Bus speed", "100 kHz");
+        post_add("Display", "Touch", POST_OK, ms_since(t0), "ST712x @0x55, %ux%u, tap tiles", mx, my);
     } else {
-        post_add("Display", "Touch input", POST_FAIL, ms_since(t0), "%s", esp_err_to_name(e));
+        post_check(tp, POST_FAIL, "Touch input", "%s", esp_err_to_name(e));
+        post_add("Display", "Touch", POST_FAIL, ms_since(t0), "touch init failed");
     }
 }
 
@@ -95,27 +116,30 @@ void app_main(void)
     const uint32_t T = CONFIG_POST_PROBE_TIMEOUT_MS;
 
     /* 1. core */
-    post_run("Core", "core", probe_core, NULL, T + 5000, POST_FAIL);
+    post_run("Core", "SoC", probe_core, NULL, T + 5000, POST_FAIL);
 
     /* 2. board: I2C + expanders + LCD reset (touch needs the panel out of reset) */
-    post_run("Board", "board", board_bringup, NULL, T, POST_FAIL);
+    post_run("Board", "I2C bus", board_bringup, NULL, T, POST_FAIL);
 
-    /* 3. I2C census */
-    post_run("I2C", "i2c", probe_i2c, NULL, T, POST_FAIL);
+    /* 3. I2C census: every chip, results go to its functional item */
+    post_run("Board", "I2C bus", probe_i2c, NULL, T, POST_FAIL);
 
     /* 3b. IMU */
-    post_run("IMU", "imu", probe_imu, NULL, T, POST_FAIL);
+    post_run("IMU", "BMI270", probe_imu, NULL, T, POST_FAIL);
 
     /* 4. ESP32-C6 */
-    post_run("ESP32-C6", "c6", probe_c6, NULL, T + CONFIG_POST_C6_BOOT_WAIT_MS, POST_WARN);
+    post_run("ESP32-C6", "ESP32-C6", probe_c6, NULL, T + CONFIG_POST_C6_BOOT_WAIT_MS, POST_WARN);
 
-    /* 5. optional hardware: a timeout here means "not fitted", never a failure */
-    post_run("Optional", "microSD", probe_sdcard, NULL, T, POST_NOT_FITTED);
-    post_run("Optional", "Keyboard", probe_keyboard, NULL, T, POST_NOT_FITTED);
-    post_run("Optional", "Battery", probe_battery, NULL, T, POST_NOT_FITTED);
+    /* 5. removable hardware: a timeout here means "not fitted", never a failure */
+    post_run("Removable", "microSD", probe_sdcard, NULL, T, POST_NOT_FITTED);
+    post_run("Removable", "Keyboard", probe_keyboard, NULL, T, POST_NOT_FITTED);
+    post_run("Removable", "Battery", probe_battery, NULL, T, POST_NOT_FITTED);
 
-    /* 6. display + status screen */
-    post_run("Display", "display", display_bringup, NULL, T + 2000, POST_FAIL);
+    /* 6. display + touch */
+    post_run("Display", "Panel", display_bringup, NULL, T + 2000, POST_FAIL);
+
+    /* 7. final pin/rail snapshot (after the C6 switched WLAN power on) */
+    post_run("Board", "IO expanders", probe_board_state, NULL, T, POST_WARN);
 
     post_log_summary();
     ESP_LOGI(TAG, "POST complete in %lu ms -> %s", (unsigned long)(esp_timer_get_time() / 1000),

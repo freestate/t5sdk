@@ -23,6 +23,7 @@
 #define TAB5_ADDR_ES8388         0x10  /* audio codec (DAC/ADC)               */
 #define TAB5_ADDR_ES7210         0x40  /* 4-ch mic ADC                        */
 #define TAB5_ADDR_TOUCH          0x55  /* ST7121/ST7123 TDDI touch            */
+#define TAB5_ADDR_CAMERA         0x36  /* SC2356 camera sensor (SCCB)         */
 
 /* ---- PI4IOE5V6408 #1 (0x43) pins ---------------------------------------- */
 #define IOX1_P_SPK_EN            1

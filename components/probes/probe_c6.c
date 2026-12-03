@@ -22,7 +22,6 @@
 #include "freertos/semphr.h"
 
 static const char *TAG = "probe.c6";
-static const char *G = "ESP32-C6";
 
 static SemaphoreHandle_t s_sdmmc_lock;
 static portMUX_TYPE s_init_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -54,11 +53,13 @@ static uint32_t ms_since(int64_t t0)
     return (uint32_t)((esp_timer_get_time() - t0) / 1000);
 }
 
-static void sdio_probe(void)
+#define ITEM_GROUP "ESP32-C6"
+#define ITEM_NAME  "ESP32-C6"
+
+static void sdio_probe(int it)
 {
-    int64_t t0 = esp_timer_get_time();
     if (!probe_sdmmc_lock(1000)) {
-        post_add(G, "C6 SDIO", POST_SKIPPED, ms_since(t0), "SDMMC host busy");
+        post_check(it, POST_SKIPPED, "SDIO", "SDMMC host busy");
         return;
     }
 
@@ -77,10 +78,11 @@ static void sdio_probe(void)
     slot.d4 = slot.d5 = slot.d6 = slot.d7 = GPIO_NUM_NC;
     slot.width = 4;
     slot.flags = SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+    post_fact(it, "SDIO pins", "CLK12 CMD13 D0-3 = 11,10,9,8");
 
     esp_err_t e = sdmmc_host_init();
     if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
-        post_add(G, "C6 SDIO", POST_FAIL, ms_since(t0), "host init: %s", esp_err_to_name(e));
+        post_check(it, POST_FAIL, "SDIO", "host init: %s", esp_err_to_name(e));
         probe_sdmmc_unlock();
         return;
     }
@@ -89,19 +91,21 @@ static void sdio_probe(void)
         sdmmc_card_t card = {0};
         e = sdmmc_card_init(&host, &card);
         if (e == ESP_OK && card.is_sdio) {
-            ESP_LOGI(TAG, "SDIO card: OCR 0x%08lx, %d IO function(s), %d kHz",
-                     (unsigned long)card.ocr, card.num_io_functions, (int)card.max_freq_khz);
-            post_add(G, "C6 SDIO", POST_OK, ms_since(t0), "SDIO slave, %d func, %d kHz",
-                     card.num_io_functions, (int)card.max_freq_khz);
+            post_check(it, POST_OK, "SDIO", "slave enumerated (4-bit)");
+            post_fact(it, "SDIO OCR", "0x%08lX", (unsigned long)card.ocr);
+            post_fact(it, "IO functions", "%d", card.num_io_functions);
+            post_fact(it, "SDIO clock", "%d kHz", (int)card.max_freq_khz);
+            post_summary(it, "SDIO slave, %d func @ %d MHz", card.num_io_functions, (int)card.max_freq_khz / 1000);
         } else if (e == ESP_OK) {
-            post_add(G, "C6 SDIO", POST_WARN, ms_since(t0), "responded but not an SDIO device");
+            post_check(it, POST_WARN, "SDIO", "responded, but not an SDIO device");
         } else {
-            post_add(G, "C6 SDIO", POST_WARN, ms_since(t0), "no SDIO response (%s); C6 fw w/o SDIO slave?",
-                     esp_err_to_name(e));
+            post_check(it, POST_WARN, "SDIO", "no response (%s)", esp_err_to_name(e));
+            post_fact(it, "Hint", "C6 firmware without SDIO slave?");
+            post_summary(it, "no SDIO response");
         }
         sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_1);
     } else {
-        post_add(G, "C6 SDIO", POST_FAIL, ms_since(t0), "slot init: %s", esp_err_to_name(e));
+        post_check(it, POST_FAIL, "SDIO", "slot init: %s", esp_err_to_name(e));
     }
     sdmmc_host_deinit();
     probe_sdmmc_unlock();
@@ -111,6 +115,7 @@ void probe_c6(void *arg)
 {
     (void)arg;
     int64_t t0 = esp_timer_get_time();
+    int it = post_item(ITEM_GROUP, ITEM_NAME);
 
     /* RESET (G15) held low while the rail comes up */
     gpio_config_t rst = {
@@ -122,20 +127,18 @@ void probe_c6(void *arg)
 
     esp_err_t e = board_wlan_power(true);
     if (e != ESP_OK) {
-        post_add(G, "C6 power", POST_FAIL, ms_since(t0), "WLAN_PWR_EN (0x44 P0): %s", esp_err_to_name(e));
-        post_add(G, "C6 SDIO", POST_SKIPPED, 0, "no power");
+        post_check(it, POST_FAIL, "Power", "WLAN_PWR_EN (E2.P0): %s", esp_err_to_name(e));
+        post_check(it, POST_SKIPPED, "SDIO", "no power");
+        post_add(ITEM_GROUP, ITEM_NAME, POST_FAIL, ms_since(t0), "cannot power the C6");
         return;
     }
-    bool lvl;
-    pi4ioe_t *x2 = board_iox2();
     uint8_t out = 0;
-    pi4ioe_read(x2, PI4IOE_REG_OUT, &out);
-    lvl = (out >> IOX2_P_WLAN_PWR_EN) & 1;
+    pi4ioe_read(board_iox2(), PI4IOE_REG_OUT, &out);
+    bool lvl = (out >> IOX2_P_WLAN_PWR_EN) & 1;
     vTaskDelay(pdMS_TO_TICKS(50));
-    post_add(G, "C6 power", lvl ? POST_OK : POST_FAIL, ms_since(t0), "WLAN_PWR_EN latch=%d", lvl);
+    post_check(it, lvl ? POST_OK : POST_FAIL, "Power", "WLAN_PWR_EN (E2.P0) latch %s", lvl ? "HIGH" : "LOW");
 
     /* release reset and let the C6 boot */
-    t0 = esp_timer_get_time();
     gpio_set_level(TAB5_C6_RESET, 1);
     ESP_LOGI(TAG, "RESET (G%d) released, waiting %d ms for C6 boot", TAB5_C6_RESET, CONFIG_POST_C6_BOOT_WAIT_MS);
     vTaskDelay(pdMS_TO_TICKS(CONFIG_POST_C6_BOOT_WAIT_MS));
@@ -147,10 +150,12 @@ void probe_c6(void *arg)
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
     };
     gpio_config(&io2);
-    int io2_lvl = gpio_get_level(TAB5_C6_IO2);
     int rst_lvl = gpio_get_level(TAB5_C6_RESET);
-    ESP_LOGI(TAG, "RESET=%d IO2(G%d)=%d", rst_lvl, TAB5_C6_IO2, io2_lvl);
-    post_add(G, "C6 RESET/IO2", POST_OK, ms_since(t0), "RESET G15=%d, IO2 G14=%d", rst_lvl, io2_lvl);
+    post_check(it, rst_lvl ? POST_OK : POST_FAIL, "RESET (G15)", "%s, held low during power-up",
+               rst_lvl ? "released HIGH" : "stuck LOW");
+    post_fact(it, "IO2 (G14)", "%s after boot (role unknown)", gpio_get_level(TAB5_C6_IO2) ? "HIGH" : "LOW");
+    post_fact(it, "Boot wait", "%d ms", CONFIG_POST_C6_BOOT_WAIT_MS);
 
-    sdio_probe();
+    sdio_probe(it);
+    post_duration(it, ms_since(t0));
 }

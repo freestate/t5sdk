@@ -1,5 +1,6 @@
 /*
- * Optional peripherals. Absence is reported as NOT_FITTED and never fails boot.
+ * Removable hardware (microSD, Tab5 Keyboard, NP-F550 battery): the Tab5 works
+ * without any of it. Absence is reported as NOT_FITTED and never fails boot.
  */
 #include <stdio.h>
 #include "probes.h"
@@ -16,7 +17,7 @@
 #include "freertos/task.h"
 
 static const char *TAG = "probe.opt";
-static const char *G = "Optional";
+static const char *G = "Removable";
 
 static uint32_t ms_since(int64_t t0)
 {
@@ -69,7 +70,17 @@ void probe_sdcard(void *arg)
         e = sdmmc_card_init(&host, &card);
         if (e == ESP_OK) {
             uint64_t mb = ((uint64_t)card.csd.capacity * card.csd.sector_size) >> 20;
-            ESP_LOGI(TAG, "SD card '%s', %llu MB, %d kHz", card.cid.name, (unsigned long long)mb, (int)card.max_freq_khz);
+            int it = post_item(G, "microSD");
+            post_fact(it, "Card", "'%s' rev %d.%d", card.cid.name, card.cid.revision >> 4, card.cid.revision & 0xF);
+            post_fact(it, "Capacity", "%llu MB (%s)", (unsigned long long)mb,
+                      card.ocr & (1 << 30) ? "SDHC/SDXC" : "SDSC");
+            post_fact(it, "Manufacturer", "ID 0x%02X, OEM 0x%04X", card.cid.mfg_id, card.cid.oem_id);
+            post_fact(it, "Made", "%d-%02d", 2000 + card.cid.date / 12, card.cid.date % 12 + 1);
+            post_fact(it, "Serial", "%08X", (unsigned)card.cid.serial);
+            post_fact(it, "Bus", "SDMMC slot 0, %d-bit @ %d kHz", card.log_bus_width ? 1 << card.log_bus_width : 1,
+                      (int)card.max_freq_khz);
+            post_fact(it, "Pins", "D0-3 39-42, CLK 43, CMD 44");
+            post_fact(it, "IO power", "LDO_VO4");
             post_add(G, "microSD", POST_OK, ms_since(t0), "PRESENT %s %llu MB @%d kHz", card.cid.name,
                      (unsigned long long)mb, (int)card.max_freq_khz);
         } else {
@@ -91,6 +102,7 @@ static i2c_master_bus_handle_t s_kbd_bus;
 static int s_kbd_idx = -1;      /* result slot in the POST registry */
 static int s_kbd_addr = -1;     /* last address that answered */
 static volatile bool s_kbd_ready;
+static bool s_kbd_present;      /* last reported presence */
 
 static int kbd_find(void)
 {
@@ -126,6 +138,14 @@ static void kbd_report(int found, uint32_t dur)
     if (found >= 0) {
         s_kbd_addr = found;
     }
+    s_kbd_present = found >= 0;
+    post_fact(s_kbd_idx, "Present", "%s", found >= 0 ? "yes" : "no");
+    if (found >= 0) {
+        post_fact(s_kbd_idx, "I2C address", "0x%02X (A164 = 0x6D)", found);
+    }
+    post_fact(s_kbd_idx, "INT (G50)", "%s", int_lvl ? "HIGH (no keyboard)" : "LOW (keyboard holds it)");
+    post_fact(s_kbd_idx, "Bus", "I2C1, SDA G0, SCL G1");
+    post_fact(s_kbd_idx, "Hot-plug", "polled every 1 s");
 }
 
 void probe_keyboard(void *arg)
@@ -169,11 +189,7 @@ bool probe_keyboard_poll(void)
     if (!s_kbd_ready) {
         return false;
     }
-    bool was = s_kbd_addr >= 0 && s_kbd_idx >= 0;
-    post_result_t r;
-    if (post_get(s_kbd_idx, &r) == 0) {
-        was = r.status == POST_OK;
-    }
+    bool was = s_kbd_present;
     int found = kbd_find();
     bool now = found >= 0;
     if (now == was) {
@@ -214,14 +230,36 @@ void probe_battery(void *arg)
     }
     ESP_LOGI(TAG, "INA226 Vbus=%d mV shunt=%ld uV; %s", vbus_mv, shunt_uv, chg);
 
+    int it = post_item(G, "Battery");
+    post_fact(it, "Pack", "NP-F550, 2S Li-ion 7.4 V nominal");
+    if (vbus_mv >= 0) {
+        post_fact(it, "Voltage", "%d.%03d V (INA226)", vbus_mv / 1000, vbus_mv % 1000);
+        /* rough linear estimate between ~6.0 V (cut-off) and 8.4 V (full); not a fuel gauge */
+        int pct = (vbus_mv - 6000) * 100 / (8400 - 6000);
+        pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+        if (vbus_mv >= CONFIG_POST_BATT_PRESENT_MV) {
+            post_fact(it, "Charge (est.)", "~%d %% (voltage only, under load)", pct);
+        }
+        post_fact(it, "Shunt", "%ld uV", shunt_uv);
+    }
+    if (x2->present) {
+        uint8_t in = 0, out = 0;
+        pi4ioe_read(x2, PI4IOE_REG_IN, &in);
+        pi4ioe_read(x2, PI4IOE_REG_OUT, &out);
+        post_fact(it, "CHG_STAT (E2.P6)", "%s (meaning unmapped)", (in >> IOX2_P_CHG_STAT) & 1 ? "HIGH" : "LOW");
+        post_fact(it, "CHG_EN (E2.P7)", "%s", (out >> IOX2_P_CHG_EN) & 1 ? "charging enabled" : "charging disabled");
+        post_fact(it, "nCHG_QC_EN (E2.P5)", "%s", (out >> IOX2_P_NCHG_QC_EN) & 1 ? "QC off" : "QC on (active low)");
+        post_fact(it, "Charger", "IP2326");
+    }
+
     if (vbus_mv < 0 && !x2->present) {
         post_add(G, "Battery", POST_SKIPPED, ms_since(t0), "INA226 and 0x44 unavailable");
     } else if (vbus_mv < 0) {
         post_add(G, "Battery", POST_WARN, ms_since(t0), "INA226 unreadable; %s", chg);
     } else if (vbus_mv >= CONFIG_POST_BATT_PRESENT_MV) {
-        post_add(G, "Battery", POST_OK, ms_since(t0), "PRESENT %d.%02d V; %s", vbus_mv / 1000,
-                 (vbus_mv % 1000) / 10, chg);
+        post_add(G, "Battery", POST_OK, ms_since(t0), "PRESENT %d.%02d V, NP-F550", vbus_mv / 1000,
+                 (vbus_mv % 1000) / 10);
     } else {
-        post_add(G, "Battery", POST_NOT_FITTED, ms_since(t0), "Vbus %d mV; %s", vbus_mv, chg);
+        post_add(G, "Battery", POST_NOT_FITTED, ms_since(t0), "no pack (Vbus %d mV)", vbus_mv);
     }
 }

@@ -1,6 +1,14 @@
 /*
- * POST result registry: every probe outcome is logged via ESP_LOG* and kept
- * for the status screen.
+ * POST item registry.
+ *
+ * Every hardware subsystem is an ITEM inside a GROUP (e.g. Core > PSRAM).
+ * An item has
+ *   - a status  : worst of its checks (FAIL > WARN > OK; NOT_FITTED / SKIPPED are informational)
+ *   - a summary : one line, shown on its tile
+ *   - facts     : label/value rows, each optionally with its own status ("check")
+ *   - live hook : optional function that refreshes facts while the item is on screen
+ *
+ * Everything is logged via ESP_LOG* as it is recorded. Thread-safe.
  */
 #pragma once
 
@@ -21,34 +29,76 @@ typedef enum {
     POST_FAIL,
 } post_status_t;
 
+#define POST_NO_STATUS   (-1)    /* fact without a status (plain information) */
+#define POST_MAX_ITEMS   32
+#define POST_MAX_FACTS   20
+
+typedef struct {
+    char label[20];
+    char value[44];
+    int8_t status;               /* post_status_t, or POST_NO_STATUS */
+} post_fact_t;
+
+typedef void (*post_live_fn)(int item);
+
 typedef struct {
     char group[12];
     char name[24];
-    char detail[72];
+    char summary[72];
     post_status_t status;
     uint32_t duration_ms;
-} post_result_t;
-
-#define POST_MAX_RESULTS 40
+    uint8_t nfacts;
+    post_fact_t facts[POST_MAX_FACTS];
+    post_live_fn live;
+} post_item_t;
 
 const char *post_status_str(post_status_t s);
+/** Severity rank: FAIL 2, WARN 1, everything else 0. */
+int post_status_rank(post_status_t s);
 
-/** Record (and log) a result. Thread-safe. Returns the stored index or -1. */
+/* ---- creating items ------------------------------------------------------ */
+
+/** Find an item by group + name, or -1. */
+int post_find(const char *group, const char *name);
+/** Find or create an item (new items start as OK with an empty summary). */
+int post_item(const char *group, const char *name);
+/** Create/update an item with a final status and summary, and log it. Returns the index. */
 int post_add(const char *group, const char *name, post_status_t st, uint32_t dur_ms,
              const char *fmt, ...) __attribute__((format(printf, 5, 6)));
-
-/** Update an existing result in place (e.g. hot-plug). Logs the change. Returns 0 on success. */
+/** Replace status + summary of an existing item (e.g. hot-plug). Logs the change. 0 on success. */
 int post_set(int idx, post_status_t st, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
-/** Incremented on every post_add/post_set: lets the UI detect changes cheaply. */
-uint32_t post_generation(void);
+/** Set only the summary. */
+void post_summary(int idx, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+void post_duration(int idx, uint32_t dur_ms);
 
+/* ---- facts ----------------------------------------------------------------- */
+
+/** Add (or update, matched by label) an informational fact. Logged when first added. */
+void post_fact(int idx, const char *label, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+/**
+ * Add/update a checked fact: it carries its own status, and the item's status
+ * becomes the worst of all its checks. Always logged.
+ */
+void post_check(int idx, post_status_t st, const char *label, const char *fmt, ...)
+    __attribute__((format(printf, 4, 5)));
+/** Silent fact update for live values (no log). */
+void post_fact_live(int idx, const char *label, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+
+void post_set_live(int idx, post_live_fn fn);
+/** Call the item's live hook if it has one. Returns true if it has one. */
+bool post_live_run(int idx);
+
+/* ---- reading ------------------------------------------------------------- */
+
+/** Incremented on every change: lets the UI detect updates cheaply. */
+uint32_t post_generation(void);
 size_t post_count(void);
-/** Copy result i into *out (snapshot, safe while late probes still write). */
-int post_get(size_t i, post_result_t *out);
-/** Worst status across all results (NOT_FITTED / SKIPPED count as OK). */
+/** Snapshot of item i (safe while probes still write). 0 on success. */
+int post_get(size_t i, post_item_t *out);
+/** Worst status across all items. */
 post_status_t post_overall(void);
 void post_tally(int *ok, int *warn, int *fail, int *nf);
-/** Print the full result table to the serial log. */
+/** Print all items (and their checks) to the serial log. */
 void post_log_summary(void);
 
 /* ---- probe runner with hard deadline ------------------------------------ */
@@ -57,9 +107,9 @@ typedef void (*post_probe_fn)(void *arg);
 
 /**
  * Run fn(arg) in its own task and wait at most timeout_ms. On timeout the
- * task is abandoned (it frees itself when/if it finishes), a result
- * "<name>: TIMEOUT" with status on_timeout is recorded and the caller
- * continues. Returns true if the probe completed in time.
+ * task is abandoned (it frees itself when/if it finishes), the item
+ * group/name gets status on_timeout ("TIMEOUT") and the caller continues.
+ * Returns true if the probe completed in time.
  */
 bool post_run(const char *group, const char *name, post_probe_fn fn, void *arg,
               uint32_t timeout_ms, post_status_t on_timeout);

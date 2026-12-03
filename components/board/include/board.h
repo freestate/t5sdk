@@ -53,6 +53,11 @@ pi4ioe_t *board_iox2(void);   /* 0x44 */
  */
 esp_err_t board_lcd_reset(void);
 
+/** Schematic name of an expander pin (chip 1 = 0x43, 2 = 0x44), "?" if unknown. */
+const char *board_iox_pin_name(int chip, int pin);
+/** True if the last bus recovery at init had to clock out a stuck slave. */
+bool board_i2c_was_recovered(void);
+
 /** Drive WLAN_PWR_EN (IOX2 P0) for the ESP32-C6. */
 esp_err_t board_wlan_power(bool on);
 

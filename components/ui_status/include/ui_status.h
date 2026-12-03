@@ -23,6 +23,8 @@ void ui_status_render(void);
 void ui_status_set_portrait(bool portrait);
 /** Feed a touch sample (native panel coordinates). Tap a tile to open it, BACK to return. */
 void ui_status_touch(bool pressed, int native_x, int native_y);
+/** Registry index of the item shown on screen, or -1 (used for live refresh). */
+int ui_status_current_item(void);
 /** Refresh the footer (uptime + tallies). Call ~1 Hz. */
 void ui_status_tick(void);
 
