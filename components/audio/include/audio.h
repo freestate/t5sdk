@@ -28,7 +28,8 @@ int audio_sample_rate(void);
 
 /** Blocking read of exactly n mono samples from the microphones. */
 esp_err_t audio_read(int16_t *buf, size_t n);
-/** Blocking write of n mono samples to DAC (speaker amp is enabled for the duration). */
+/** Blocking write of n mono samples to the DAC. The speaker stays silent unless the
+ *  amplifier is on: audio_speaker_enable(true) (it is off after every boot). */
 esp_err_t audio_write(const int16_t *buf, size_t n);
 
 esp_err_t audio_set_volume(int percent);
