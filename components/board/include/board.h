@@ -136,6 +136,8 @@ esp_err_t board_lcd_reset(void);
  * SDIO pull-ups. RESET stays low (esp_hosted takes it over). Idempotent.
  */
 esp_err_t board_c6_power_on(void);
+/** First thing in app_main: stop the SDMMC driver's D3 (G8) high drive into the still unpowered C6. */
+void board_c6_early_pins(void);
 bool board_c6_powered(void);
 /** Release RESET (G15) high: only without esp_hosted, which owns RESET otherwise. */
 esp_err_t board_c6_release_reset(void);

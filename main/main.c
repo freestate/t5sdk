@@ -124,6 +124,10 @@ static void display_bringup(void *arg)
 
 void app_main(void)
 {
+    /* before anything else: esp_hosted's constructor left SDIO D3 driven high
+     * into the C6, which is not powered yet (see board_c6.c) */
+    board_c6_early_pins();
+
     const esp_app_desc_t *app = esp_app_get_description();
     ESP_LOGI(TAG, "=====================================================");
     ESP_LOGI(TAG, " %s %s  (ESP-IDF %s)", app->project_name, app->version, esp_get_idf_version());

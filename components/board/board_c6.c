@@ -11,8 +11,12 @@
  * takes G15 over from here.
  *
  * Note: esp_hosted initialises the SDIO host + slot in a constructor, before
- * app_main, i.e. before this runs (no Kconfig switch to defer it). Calling this
- * as early as possible keeps that unpowered window short.
+ * app_main, i.e. before this runs (no Kconfig switch to defer it). The SDMMC
+ * driver then drives D3 (G8) actively HIGH ("force SD mode") until 4-bit mode
+ * is set - into an unpowered C6. board_c6_early_pins() (first thing in
+ * app_main) turns G8 into a plain input; its pull-up comes on with the other
+ * SDIO pull-ups after the rail is up, so D3 is still high when the C6 starts.
+ * The driver takes G8 back when it switches to 4-bit mode.
  */
 #include "board.h"
 #include "esp_log.h"
@@ -23,6 +27,16 @@
 static const char *TAG = "board.c6";
 
 static bool s_powered;
+
+void board_c6_early_pins(void)
+{
+    if (s_powered) {
+        return;
+    }
+    gpio_set_direction(TAB5_C6_SDIO_D3, GPIO_MODE_INPUT);   /* stop driving an unpowered C6 */
+    gpio_pullup_dis(TAB5_C6_SDIO_D3);
+    gpio_pulldown_dis(TAB5_C6_SDIO_D3);
+}
 
 esp_err_t board_c6_power_on(void)
 {
