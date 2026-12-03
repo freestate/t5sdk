@@ -1,2 +1,2 @@
 # tm5os
-M5StackTab5 base firmware
+M5Stack–Tab5 base firmware
