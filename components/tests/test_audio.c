@@ -75,15 +75,27 @@ static void show_volume(int it)
     post_fact_live(it, "Volume", "%s %3d %% (%.0f dB)", bar, v, audio_volume_db(v));
 }
 
-static void volume_step(int it, int delta)
+/* NVS commit in the deferred worker: an instant action runs in the UI task */
+static volatile bool s_vol_save_queued;
+
+static void save_volume(void *arg)
 {
-    audio_set_volume(audio_get_volume() + delta);
-    show_volume(it);
+    (void)arg;
+    s_vol_save_queued = false;           /* taps after this point queue a new save */
     nvs_handle_t h;
     if (nvs_open("audio", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_u8(h, "vol", (uint8_t)audio_get_volume());
         nvs_commit(h);
         nvs_close(h);
+    }
+}
+
+static void volume_step(int it, int delta)
+{
+    audio_set_volume(audio_get_volume() + delta);
+    show_volume(it);
+    if (!s_vol_save_queued) {
+        s_vol_save_queued = post_defer(save_volume, NULL);
     }
     ESP_LOGI(TAG, "volume %d %%", audio_get_volume());
 }

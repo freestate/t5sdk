@@ -33,6 +33,8 @@
 
 static const char *TAG = "tm5os";
 
+#define TM5OS_UI_PRIORITY 5
+
 static uint32_t ms_since(int64_t t0)
 {
     return (uint32_t)((esp_timer_get_time() - t0) / 1000);
@@ -182,6 +184,10 @@ void app_main(void)
              post_status_str(post_overall()));
 
     ui_status_render();
+
+    /* the UI loop runs above action / service tasks (POST_ACTION_PRIORITY 3,
+     * kbd 3, net_svc 3): a busy action can never starve touch or drawing */
+    vTaskPrioritySet(NULL, TM5OS_UI_PRIORITY);
 
     /* main loop: 50 Hz touch, 10 Hz orientation, 1 Hz keyboard hot-plug + footer */
     uint32_t gen = post_generation();

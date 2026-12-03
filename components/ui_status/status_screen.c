@@ -72,6 +72,7 @@ typedef struct {
 static group_t s_groups[MAX_GROUPS];
 static int s_ngroups;
 static post_item_t s_item;       /* scratch snapshot (1.4 KB, keep off the stack) */
+static post_header_t s_hdr;      /* light snapshot for overview / group tiles */
 
 static void build_groups(void)
 {
@@ -81,9 +82,9 @@ static void build_groups(void)
         strlcpy(s_groups[s_ngroups].name, k_group_order[k], sizeof(s_groups[0].name));
         s_ngroups++;
     }
-    for (int i = 0; post_get(i, &s_item) == 0; i++) {
+    for (int i = 0; post_get_header(i, &s_hdr) == 0; i++) {
         int g = 0;
-        while (g < s_ngroups && strcmp(s_groups[g].name, s_item.group)) {
+        while (g < s_ngroups && strcmp(s_groups[g].name, s_hdr.group)) {
             g++;
         }
         if (g == s_ngroups) {
@@ -91,16 +92,16 @@ static void build_groups(void)
                 continue;
             }
             memset(&s_groups[g], 0, sizeof(group_t));
-            strlcpy(s_groups[g].name, s_item.group, sizeof(s_groups[0].name));
+            strlcpy(s_groups[g].name, s_hdr.group, sizeof(s_groups[0].name));
             s_ngroups++;
         }
         group_t *gr = &s_groups[g];
         gr->items[gr->n++] = i;
-        if (post_status_rank(s_item.status) == 0) {
+        if (post_status_rank(s_hdr.status) == 0) {
             gr->n_ok++;
         }
-        if (post_status_rank(s_item.status) > post_status_rank(gr->worst) || gr->n == 1) {
-            gr->worst = s_item.status;
+        if (post_status_rank(s_hdr.status) > post_status_rank(gr->worst) || gr->n == 1) {
+            gr->worst = s_hdr.status;
         }
     }
     /* drop empty groups (e.g. Camera missing entirely) */
@@ -297,8 +298,8 @@ static void draw_overview(void)
         char l1[32], l2[48] = "all passed";
         snprintf(l1, sizeof(l1), "%d/%d OK", g->n_ok, g->n);
         for (int i = 0; i < g->n; i++) {
-            if (post_get(g->items[i], &s_item) == 0 && s_item.status != POST_OK) {
-                snprintf(l2, sizeof(l2), "%s: %s", s_item.name, status_short(s_item.status));
+            if (post_get_header(g->items[i], &s_hdr) == 0 && s_hdr.status != POST_OK) {
+                snprintf(l2, sizeof(l2), "%s: %s", s_hdr.name, status_short(s_hdr.status));
                 break;
             }
         }
@@ -325,20 +326,13 @@ static void draw_group(const group_t *g)
 
     s_ui.ntiles = g->n;
     for (int k = 0; k < g->n; k++) {
-        if (post_get(g->items[k], &s_item) != 0) {
+        if (post_get_header(g->items[k], &s_hdr) != 0) {
             continue;
         }
-        int nchk = 0, nchk_ok = 0;
-        for (int f = 0; f < s_item.nfacts; f++) {
-            if (s_item.facts[f].status != POST_NO_STATUS) {
-                nchk++;
-                nchk_ok += post_status_rank((post_status_t)s_item.facts[f].status) == 0;
-            }
-        }
         char l2[48];
-        snprintf(l2, sizeof(l2), "%d checks, %d OK  |  %d facts  >", nchk, nchk_ok, s_item.nfacts);
+        snprintf(l2, sizeof(l2), "%d checks, %d OK  |  %d facts  >", s_hdr.nchecks, s_hdr.nchecks_ok, s_hdr.nfacts);
         draw_tile(k, g->items[k], gap + (k % cols) * (tw + gap), top + (k / cols) * (th + gap), tw, th,
-                  s_item.name, s_item.status, s_item.summary[0] ? s_item.summary : NULL, l2);
+                  s_hdr.name, s_hdr.status, s_hdr.summary[0] ? s_hdr.summary : NULL, l2);
     }
 }
 

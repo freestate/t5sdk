@@ -43,6 +43,9 @@ typedef void (*post_live_fn)(int item);
 typedef void (*post_action_fn)(int item);
 
 #define POST_MAX_ACTIONS 6
+/* Action tasks run below the UI loop (TM5OS_UI_PRIORITY in main), so a busy
+ * action can never starve touch handling or drawing. */
+#define POST_ACTION_PRIORITY 3
 
 typedef struct {
     char label[16];
@@ -129,11 +132,26 @@ uint32_t post_fact_generation(void);
 size_t post_count(void);
 /** Snapshot of item i (safe while probes still write). 0 on success. */
 int post_get(size_t i, post_item_t *out);
+/** Light snapshot for overviews: no fact/action tables. */
+typedef struct {
+    char group[12];
+    char name[24];
+    char summary[72];
+    post_status_t status;
+    uint8_t nfacts, nactions, nchecks, nchecks_ok;
+} post_header_t;
+int post_get_header(size_t i, post_header_t *out);
 /** Worst status across all items. */
 post_status_t post_overall(void);
 void post_tally(int *ok, int *warn, int *fail, int *nf);
 /** Print all items (and their checks) to the serial log. */
 void post_log_summary(void);
+
+/* ---- deferred work ----------------------------------------------------------- */
+
+typedef void (*post_defer_fn)(void *arg);
+/** Run fn(arg) later in a low-priority worker (e.g. NVS commits from instant actions). False if the queue is full. */
+bool post_defer(post_defer_fn fn, void *arg);
 
 /* ---- probe runner with hard deadline ------------------------------------ */
 

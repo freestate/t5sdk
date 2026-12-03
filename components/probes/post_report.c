@@ -4,13 +4,37 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "freertos/queue.h"
 
 static const char *TAG = "post";
 
 /* ~46 KB: internal RAM so the registry works even if PSRAM is broken */
 static post_item_t s_items[POST_MAX_ITEMS];
 static size_t s_n;
-static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+
+/* A mutex, not a spinlock: snapshots copy up to 1.5 KB and must not run with
+ * interrupts masked. All callers are tasks (no ISR / timer-callback use). */
+static portMUX_TYPE s_init_mux = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t s_lock;
+static StaticSemaphore_t s_lock_buf;
+
+static void lock(void)
+{
+    if (!s_lock) {
+        taskENTER_CRITICAL(&s_init_mux);
+        if (!s_lock) {
+            s_lock = xSemaphoreCreateMutexStatic(&s_lock_buf);
+        }
+        taskEXIT_CRITICAL(&s_init_mux);
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+}
+
+static void unlock(void)
+{
+    xSemaphoreGive(s_lock);
+}
 static volatile uint32_t s_gen;    /* structure: items, status, summary */
 static volatile uint32_t s_fgen;   /* fact values */
 
@@ -62,15 +86,15 @@ static int find_locked(const char *group, const char *name)
 
 int post_find(const char *group, const char *name)
 {
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     int i = find_locked(group, name);
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
     return i;
 }
 
 int post_item(const char *group, const char *name)
 {
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     int i = find_locked(group, name);
     if (i < 0 && s_n < POST_MAX_ITEMS) {
         i = (int)s_n++;
@@ -81,7 +105,7 @@ int post_item(const char *group, const char *name)
         it->status = POST_OK;
         s_gen++;
     }
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
     if (i < 0) {
         ESP_LOGE(TAG, "item table full, '%s/%s' dropped", group, name);
     }
@@ -102,7 +126,7 @@ int post_add(const char *group, const char *name, post_status_t st, uint32_t dur
         log_line(st, "[%-4s] %-8s %-20s %s", post_status_str(st), group, name, sum);
         return -1;
     }
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     post_item_t *it = &s_items[i];
     /* never hide an earlier failing check */
     if (post_status_rank(st) >= post_status_rank(it->status)) {
@@ -112,7 +136,7 @@ int post_add(const char *group, const char *name, post_status_t st, uint32_t dur
     it->duration_ms += dur_ms;
     st = it->status;
     s_gen++;
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
     log_line(st, "[%-4s] %-8s %-20s %s (%lu ms)", post_status_str(st), group, name, sum, (unsigned long)dur_ms);
     return i;
 }
@@ -129,12 +153,12 @@ int post_set(int idx, post_status_t st, const char *fmt, ...)
     if (idx < 0 || (size_t)idx >= post_count()) {
         return -1;
     }
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     post_item_t *it = &s_items[idx];
     it->status = st;
     strlcpy(it->summary, sum, sizeof(it->summary));
     s_gen++;
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
     log_line(st, "[%-4s] %-8s %-20s %s (updated)", post_status_str(st), s_items[idx].group, s_items[idx].name, sum);
     return 0;
 }
@@ -149,18 +173,18 @@ void post_summary(int idx, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(sum, sizeof(sum), fmt, ap);
     va_end(ap);
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     strlcpy(s_items[idx].summary, sum, sizeof(s_items[idx].summary));
     s_gen++;
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
 }
 
 void post_duration(int idx, uint32_t dur_ms)
 {
     if (idx >= 0 && (size_t)idx < post_count()) {
-        taskENTER_CRITICAL(&s_mux);
+        lock();
         s_items[idx].duration_ms += dur_ms;
-        taskEXIT_CRITICAL(&s_mux);
+        unlock();
     }
 }
 
@@ -171,7 +195,7 @@ static bool fact_put(int idx, int st, const char *label, const char *value, bool
 {
     bool added = false;
     *item_changed = false;
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     post_item_t *it = &s_items[idx];
     int f = -1;
     for (int k = 0; k < it->nfacts; k++) {
@@ -200,7 +224,7 @@ static bool fact_put(int idx, int st, const char *label, const char *value, bool
             s_gen++;
         }
     }
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
     return added;
 }
 
@@ -290,7 +314,7 @@ static void action_add(int idx, const char *label, post_action_fn fn, bool insta
     if (!idx_ok(idx)) {
         return;
     }
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     post_item_t *it = &s_items[idx];
     if (it->nactions < POST_MAX_ACTIONS) {
         strlcpy(it->actions[it->nactions].label, label, sizeof(it->actions[0].label));
@@ -299,7 +323,7 @@ static void action_add(int idx, const char *label, post_action_fn fn, bool insta
         it->nactions++;
         s_gen++;
     }
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
 }
 
 void post_action_add(int idx, const char *label, post_action_fn fn)
@@ -342,10 +366,10 @@ static void action_task(void *arg)
     ESP_LOGI(TAG, "action start: %s/%s [%s]", s_items[idx].group, s_items[idx].name, s_items[idx].actions[k].label);
     s_items[idx].actions[k].fn(idx);
     ESP_LOGI(TAG, "action done:  %s/%s [%s]", s_items[idx].group, s_items[idx].name, s_items[idx].actions[k].label);
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     s_act_item = s_act_k = -1;
     s_gen++;                     /* buttons change look */
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
     vTaskDelete(NULL);
 }
 
@@ -354,7 +378,7 @@ bool post_action_start(int idx, int k)
     if (!idx_ok(idx) || k < 0 || k >= s_items[idx].nactions || s_items[idx].actions[k].instant) {
         return false;
     }
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     bool busy = s_act_item >= 0;
     if (!busy) {
         s_act_cancel = false;
@@ -362,11 +386,11 @@ bool post_action_start(int idx, int k)
         s_act_k = k;
         s_gen++;
     }
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
     if (busy) {
         return false;
     }
-    if (xTaskCreate(action_task, "post_action", 8192, NULL, 4, NULL) != pdPASS) {
+    if (xTaskCreate(action_task, "post_action", 8192, NULL, POST_ACTION_PRIORITY, NULL) != pdPASS) {
         s_act_item = s_act_k = -1;
         return false;
     }
@@ -387,28 +411,28 @@ uint32_t post_fact_generation(void)
 
 size_t post_count(void)
 {
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     size_t n = s_n;
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
     return n;
 }
 
 int post_get(size_t i, post_item_t *out)
 {
     int ok = -1;
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     if (i < s_n) {
         *out = s_items[i];
         ok = 0;
     }
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
     return ok;
 }
 
 void post_tally(int *ok, int *warn, int *fail, int *nf)
 {
     *ok = *warn = *fail = *nf = 0;
-    taskENTER_CRITICAL(&s_mux);
+    lock();
     for (size_t i = 0; i < s_n; i++) {
         switch (s_items[i].status) {
         case POST_OK:         (*ok)++; break;
@@ -418,7 +442,69 @@ void post_tally(int *ok, int *warn, int *fail, int *nf)
         case POST_SKIPPED:    (*nf)++; break;
         }
     }
-    taskEXIT_CRITICAL(&s_mux);
+    unlock();
+}
+
+int post_get_header(size_t i, post_header_t *out)
+{
+    int ok = -1;
+    lock();
+    if (i < s_n) {
+        const post_item_t *it = &s_items[i];
+        strlcpy(out->group, it->group, sizeof(out->group));
+        strlcpy(out->name, it->name, sizeof(out->name));
+        strlcpy(out->summary, it->summary, sizeof(out->summary));
+        out->status = it->status;
+        out->nfacts = it->nfacts;
+        out->nactions = it->nactions;
+        out->nchecks = out->nchecks_ok = 0;
+        for (int f = 0; f < it->nfacts; f++) {
+            if (it->facts[f].status != POST_NO_STATUS) {
+                out->nchecks++;
+                out->nchecks_ok += post_status_rank((post_status_t)it->facts[f].status) == 0;
+            }
+        }
+        ok = 0;
+    }
+    unlock();
+    return ok;
+}
+
+/* ---- deferred work (e.g. NVS commits off the UI task) ----------------------- */
+
+typedef struct {
+    post_defer_fn fn;
+    void *arg;
+} defer_t;
+
+static QueueHandle_t s_defer_q;
+
+static void defer_task(void *p)
+{
+    defer_t d;
+    for (;;) {
+        if (xQueueReceive(s_defer_q, &d, portMAX_DELAY) == pdTRUE) {
+            d.fn(d.arg);
+        }
+    }
+}
+
+bool post_defer(post_defer_fn fn, void *arg)
+{
+    if (!s_defer_q) {
+        lock();
+        if (!s_defer_q) {
+            QueueHandle_t q = xQueueCreate(8, sizeof(defer_t));
+            if (q && xTaskCreate(defer_task, "post_defer", 3072, NULL, 2, NULL) == pdPASS) {
+                s_defer_q = q;
+            } else if (q) {
+                vQueueDelete(q);
+            }
+        }
+        unlock();
+    }
+    const defer_t d = { fn, arg };
+    return s_defer_q && xQueueSend(s_defer_q, &d, 0) == pdTRUE;
 }
 
 post_status_t post_overall(void)

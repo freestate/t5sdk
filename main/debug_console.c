@@ -3,6 +3,7 @@
  * Polls the RX FIFO directly (no driver, so the log output path is untouched).
  *
  *   items            list items with their actions
+ *   show <item>      print an item's facts
  *   act <item> <k>   start action k of item (instant actions run at once)
  *   tap <x> <y>      press + release at native panel coordinates
  *   cancel           ask the running action to stop
@@ -52,6 +53,14 @@ static void run(char *cmd)
             }
             ESP_LOGI(TAG, "%2u %-10s %-16s %-10s%s", (unsigned)i, it.group, it.name, post_status_str(it.status), acts);
         }
+    } else if (!strcmp(argv[0], "show") && argc == 2) {
+        static post_item_t it;
+        if (post_get(atoi(argv[1]), &it) == 0) {
+            ESP_LOGI(TAG, "%s / %s: %s - %s", it.group, it.name, post_status_str(it.status), it.summary);
+            for (int f = 0; f < it.nfacts; f++) {
+                ESP_LOGI(TAG, "  %-20s %s", it.facts[f].label, it.facts[f].value);
+            }
+        }
     } else if (!strcmp(argv[0], "act") && argc == 3) {
         int i = atoi(argv[1]), k = atoi(argv[2]);
         if (post_action_is_instant(i, k)) {
@@ -74,7 +83,7 @@ static void run(char *cmd)
         ESP_LOGW(TAG, "restart requested");
         esp_restart();
     } else {
-        ESP_LOGW(TAG, "commands: items | act <item> <k> | cancel | netdrop | tap <x> <y> | restart");
+        ESP_LOGW(TAG, "commands: items | show <item> | act <item> <k> | cancel | netdrop | tap <x> <y> | restart");
     }
 }
 

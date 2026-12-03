@@ -143,14 +143,25 @@ int ui_status_key_scale(void)
     return s_key_scale;
 }
 
-void ui_status_set_key_scale(int percent)
+static volatile bool s_scale_save_queued;
+
+static void save_key_scale(void *arg)
 {
-    s_key_scale = percent < 60 ? 60 : percent > 160 ? 160 : percent;
+    (void)arg;
+    s_scale_save_queued = false;
     nvs_handle_t h;
     if (nvs_open("ui", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_u8(h, "keyscale", (uint8_t)s_key_scale);
         nvs_commit(h);
         nvs_close(h);
+    }
+}
+
+void ui_status_set_key_scale(int percent)
+{
+    s_key_scale = percent < 60 ? 60 : percent > 160 ? 160 : percent;
+    if (!s_scale_save_queued) {            /* NVS commit off the UI task */
+        s_scale_save_queued = post_defer(save_key_scale, NULL);
     }
 }
 
