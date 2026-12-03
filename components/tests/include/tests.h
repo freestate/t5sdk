@@ -11,6 +11,8 @@ extern "C" {
 
 void test_audio_init(void *arg);    /* Audio > Record & play */
 void test_camera_init(void *arg);   /* Camera > Live view */
+void test_wifi_init(void *arg);     /* ESP32-C6 > Wi-Fi */
+void test_keys_init(void *arg);     /* Display > On-screen keys */
 
 #ifdef __cplusplus
 }

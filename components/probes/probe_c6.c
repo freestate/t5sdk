@@ -20,6 +20,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "probe.c6";
 
@@ -138,6 +139,13 @@ void probe_c6(void *arg)
     vTaskDelay(pdMS_TO_TICKS(50));
     post_check(it, lvl ? POST_OK : POST_FAIL, "Power", "WLAN_PWR_EN (E2.P0) latch %s", lvl ? "HIGH" : "LOW");
 
+#if CONFIG_ESP_HOSTED_ENABLED
+    /* esp_hosted owns RESET (G15) and the SDIO link (slot 1); the Wi-Fi item reports it */
+    post_fact(it, "RESET / SDIO", "owned by esp_hosted (Wi-Fi item)");
+    post_summary(it, "powered, link -> ESP32-C6 > Wi-Fi");
+    post_duration(it, ms_since(t0));
+    return;
+#endif
     /* release reset and let the C6 boot */
     gpio_set_level(TAB5_C6_RESET, 1);
     ESP_LOGI(TAG, "RESET (G%d) released, waiting %d ms for C6 boot", TAB5_C6_RESET, CONFIG_POST_C6_BOOT_WAIT_MS);

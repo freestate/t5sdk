@@ -22,6 +22,8 @@ void probe_sdcard(void *arg);      /* optional: microSD on SDMMC slot 0 */
 void probe_keyboard(void *arg);    /* optional: Tab5 Keyboard on G0/G1, INT G50 */
 /** Hot-plug check for the keyboard (call ~1 Hz). Returns true if presence changed. */
 bool probe_keyboard_poll(void);
+/** Characters typed on the Tab5 Keyboard since the last call (string mode). Returns count. */
+int probe_keyboard_read_chars(char *out, int max);
 void probe_battery(void *arg);     /* optional: battery / charger via 0x44 + INA226 */
 
 /* SDMMC host is shared by the C6 (slot 1) and microSD (slot 0) probes. */

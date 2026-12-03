@@ -3,7 +3,8 @@ CONFIG_IDF_TARGET="esp32p4"
 
 # --- Flash: 16 MB -----------------------------------------------------------
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
 # --- PSRAM: 32 MB AP HEX @ 200 MHz -----------------------------------------
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
@@ -31,3 +32,15 @@ CONFIG_CAMERA_SC202CS_MIPI_RAW8_1280X720_30FPS=y
 CONFIG_CAMERA_SC202CS_CUSTOMIZED_IPA_JSON_CONFIGURATION_FILE=y
 CONFIG_CAMERA_SC202CS_CUSTOMIZED_IPA_JSON_CONFIGURATION_FILE_PATH="components/camera/ipa/sc202cs_tab5.json"
 CONFIG_CAMERA_XCLK_USE_ESP_CLOCK_ROUTER=y
+
+# --- Wi-Fi via ESP32-C6 (esp_wifi_remote + esp_hosted 2.x over SDIO) --------
+# Board preset: SDIO slot 1, CMD13 CLK12 D0-D3 11/10/9/8, reset G15 active low
+CONFIG_ESP32P4_TAB5_C6_BOARD=y
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
+CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=20000
+# The Tab5 preset selects "active low", but esp_hosted's reset routine ends on
+# the ACTIVE level (= "chip enabled" in its logic). G15 drives the C6 EN pin
+# (HIGH = running, verified), so ACTIVE must be HIGH or the C6 stays in reset.
+CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y

@@ -15,26 +15,18 @@
 #include <string.h>
 #include "ui_status.h"
 #include "gfx.h"
+#include "ui_internal.h"
 #include "post_report.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "esp_cache.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 static const char *TAG = "ui.status";
 
-#define C_BG       RGB565(0x10, 0x14, 0x1C)
-#define C_HDR      RGB565(0x1C, 0x2A, 0x44)
-#define C_TILE     RGB565(0x22, 0x2A, 0x38)
-#define C_TILE_ON  RGB565(0x3A, 0x48, 0x62)
-#define C_ROW      RGB565(0x1A, 0x20, 0x2C)
-#define C_TEXT     RGB565(0xF0, 0xF0, 0xF0)
-#define C_DIM      RGB565(0x9A, 0xA4, 0xB4)
-#define C_OK       RGB565(0x2E, 0xB8, 0x5C)
-#define C_WARN     RGB565(0xF2, 0xB1, 0x1F)
-#define C_FAIL     RGB565(0xE5, 0x3E, 0x3E)
-#define C_NF       RGB565(0x5A, 0x64, 0x74)
-#define C_BLACK    RGB565(0, 0, 0)
+/* colours: see ui_internal.h */
 
 #define MAX_GROUPS        10
 #define MAX_TILES         POST_MAX_ITEMS
@@ -50,7 +42,23 @@ static const char *const k_group_order[] = {
 };
 
 static volatile bool s_excl;
-static void live_touch(bool pressed, int nx, int ny);     /* a test owns the screen (e.g. camera live view) */
+static void live_touch(bool pressed, int nx, int ny);
+
+/* All drawing entry points hold this lock: the UI is drawn from the main loop
+ * AND from action tasks (e.g. camera live view ending), and with double
+ * buffering a concurrent partial update could otherwise hit the hidden buffer. */
+static SemaphoreHandle_t s_draw_mtx;
+void ui_draw_lock(void)
+{
+    if (!s_draw_mtx) {
+        s_draw_mtx = xSemaphoreCreateRecursiveMutex();
+    }
+    xSemaphoreTakeRecursive(s_draw_mtx, portMAX_DELAY);
+}
+void ui_draw_unlock(void)
+{
+    xSemaphoreGiveRecursive(s_draw_mtx);
+}     /* a test owns the screen (e.g. camera live view) */
 
 /* ---- grouping ------------------------------------------------------------ */
 
@@ -152,14 +160,14 @@ static const char *status_short(post_status_t s)
     return "?";
 }
 
-static void badge(int x, int y, int w, int h, int s, uint16_t bg, uint16_t fg, const char *txt)
+void ui_badge(int x, int y, int w, int h, int s, uint16_t bg, uint16_t fg, const char *txt)
 {
     gfx_fill_rect(x, y, w, h, bg);
     int tw = gfx_text_width(s, txt);
     gfx_text(x + (w - tw) / 2, y + (h - 7 * s) / 2, s, fg, txt);
 }
 
-static void frame(int x, int y, int w, int h, int t, uint16_t c)
+void ui_frame(int x, int y, int w, int h, int t, uint16_t c)
 {
     gfx_fill_rect(x, y, w, t, c);
     gfx_fill_rect(x, y + h - t, w, t, c);
@@ -181,7 +189,7 @@ static void title_badge(int right_x, int hh, int ts, post_status_t st, const cha
 {
     int bh = 7 * ts + 16;
     int bw = gfx_text_width(ts, txt) + 32;
-    badge(right_x - bw, (hh - bh) / 2, bw, bh, ts, status_color(st), C_BLACK, txt);
+    ui_badge(right_x - bw, (hh - bh) / 2, bw, bh, ts, status_color(st), C_BLACK, txt);
 }
 static int foot_y(void)    { return gfx_h() - (portrait() ? 100 : 56); }
 
@@ -234,7 +242,7 @@ static void draw_tile(int slot, int ref, int x, int y, int w, int h, const char 
     gfx_fill_rect(x, y, w, h, on ? C_TILE_ON : C_TILE);
     gfx_fill_rect(x, y, 14, h, sc);
     if (on) {
-        frame(x, y, w, h, 4, C_TEXT);
+        ui_frame(x, y, w, h, 4, C_TEXT);
     }
     const int ts = (portrait() && w < 400) ? 3 : 4;
     const char *sw = status_short(st);
@@ -348,7 +356,7 @@ static void draw_fact(int f, const post_fact_t *fa)
     bool chk = fa->status != POST_NO_STATUS;
     int text_w = cw - 24 - (chk ? badge_w + 12 : 0);
     if (chk) {
-        badge(x + cw - badge_w - 6, y + 6, badge_w, row_h - 18, 2,
+        ui_badge(x + cw - badge_w - 6, y + 6, badge_w, row_h - 18, 2,
               status_color((post_status_t)fa->status), C_BLACK, status_short((post_status_t)fa->status));
     }
     /* label + value stacked if there is room, otherwise on one line */
@@ -409,7 +417,7 @@ static void draw_item(void)
             bool blocked = busy && !running && !s_item.actions[k].instant;   /* instant buttons stay live */
             uint16_t bg = running ? C_WARN : blocked ? C_ROW : (s_ui.pressed == TARGET_ACTION(k) ? C_TILE_ON : C_HDR);
             gfx_fill_rect(r.x, r.y, r.w, r.h, bg);
-            frame(r.x, r.y, r.w, r.h, 3, blocked ? C_ROW : C_DIM);
+            ui_frame(r.x, r.y, r.w, r.h, 3, blocked ? C_ROW : C_DIM);
             const char *txt = running ? "RUNNING" : s_item.actions[k].label;
             int ts = gfx_text_width(4, txt) <= r.w - 24 ? 4 : gfx_text_width(3, txt) <= r.w - 16 ? 3 : 2;
             gfx_text(r.x + (r.w - gfx_text_width(ts, txt)) / 2, r.y + (r.h - 7 * ts) / 2, ts,
@@ -451,12 +459,19 @@ static int group_index(const char *name)
     return -1;
 }
 
-void ui_status_render(void)
+static void ui_status_render_locked(void)
 {
     if (!gfx_ready() || s_excl) {
         return;
     }
+    if (ui_dialog_active()) {             /* a modal dialog is on top */
+        gfx_begin_frame();
+        ui_dialog_draw();
+        gfx_end_frame();
+        return;
+    }
     build_groups();
+    gfx_begin_frame();                    /* draw hidden, show at the next vsync */
     gfx_fill_rect(0, 0, gfx_w(), gfx_h(), C_BG);
     s_ui.ntiles = 0;
     s_ui.nactions = 0;
@@ -472,10 +487,10 @@ void ui_status_render(void)
     case VIEW_ITEM:     draw_item(); break;
     }
     draw_footer();
-    gfx_flush();
+    gfx_end_frame();
 }
 
-void ui_status_set_portrait(bool p)
+static void ui_status_set_portrait_locked(bool p)
 {
     gfx_rot_t r = p ? GFX_ROT_PORTRAIT_CW : GFX_ROT_LANDSCAPE;
     if (r != gfx_rotation()) {
@@ -509,13 +524,20 @@ static int hit(int x, int y)
     return TARGET_NONE;
 }
 
-void ui_status_touch(bool pressed, int nx, int ny)
+static void ui_status_touch_locked(bool pressed, int nx, int ny)
 {
     if (!gfx_ready()) {
         return;
     }
     if (s_excl) {                         /* full-screen test: control bar or tap = exit */
         live_touch(pressed, nx, ny);
+        return;
+    }
+    if (ui_dialog_active()) {
+        int dx, dy;
+        gfx_from_native(nx, ny, &dx, &dy);
+        s_ui.last_touch_us = esp_timer_get_time();
+        ui_dialog_touch(pressed, dx, dy);
         return;
     }
     if (pressed) {
@@ -557,9 +579,9 @@ void ui_status_touch(bool pressed, int nx, int ny)
     ui_status_render();
 }
 
-void ui_status_tick(void)
+static void ui_status_tick_locked(void)
 {
-    if (!gfx_ready() || s_excl) {
+    if (!gfx_ready() || s_excl || ui_dialog_active()) {
         return;
     }
     if (s_ui.view != VIEW_OVERVIEW && s_ui.pressed == TARGET_NONE &&
@@ -577,9 +599,9 @@ int ui_status_current_item(void)
     return s_ui.view == VIEW_ITEM ? s_ui.item : -1;
 }
 
-void ui_status_live_refresh(void)
+static void ui_status_live_refresh_locked(void)
 {
-    if (!gfx_ready() || s_excl || s_ui.view != VIEW_ITEM || s_ui.pressed != TARGET_NONE) {
+    if (!gfx_ready() || s_excl || ui_dialog_active() || s_ui.view != VIEW_ITEM || s_ui.pressed != TARGET_NONE) {
         return;
     }
     if (post_get(s_ui.item, &s_item) != 0) {
@@ -689,7 +711,7 @@ static void draw_live_bar(int W, int H)
     for (int k = 0; k < s_lb.n; k++) {
         int x = k * bw + 6, w = bw - 12;
         gfx_fill_rect(x, 6, w, BAR_H - 12, k == s_lb.pressed ? C_TILE_ON : C_HDR);
-        frame(x, 6, w, BAR_H - 12, 3, C_DIM);
+        ui_frame(x, 6, w, BAR_H - 12, 3, C_DIM);
         const char *t = s_lb.labels[k];
         int ts = gfx_text_width(4, t) <= w - 16 ? 4 : gfx_text_width(3, t) <= w - 16 ? 3 : 2;
         gfx_text(x + (w - gfx_text_width(ts, t)) / 2, (BAR_H - 7 * ts) / 2, ts, C_TEXT, t);
@@ -699,7 +721,7 @@ static void draw_live_bar(int W, int H)
     gfx_blit_ppa(s_bar_buf, W, BAR_H, 0, H - BAR_H, 1.0f);
 }
 
-void ui_status_exclusive(bool on)
+static void ui_status_exclusive_locked(bool on)
 {
     if (on) {
         s_excl = true;
@@ -716,7 +738,7 @@ void ui_status_exclusive(bool on)
     }
 }
 
-void ui_status_show_frame(const uint16_t *rgb565, int w, int h, const char *caption)
+static void ui_status_show_frame_locked(const uint16_t *rgb565, int w, int h, const char *caption)
 {
     if (!gfx_ready()) {
         return;
@@ -763,4 +785,65 @@ void ui_status_show_frame(const uint16_t *rgb565, int w, int h, const char *capt
         gfx_blit_scaled(rgb565, w, h, dx, dy, dw, dh);   /* slow CPU fallback */
         gfx_flush();
     }
+}
+
+void ui_status_render(void)
+{
+    ui_draw_lock();
+    ui_status_render_locked();
+    ui_draw_unlock();
+}
+
+void ui_status_tick(void)
+{
+    ui_draw_lock();
+    ui_status_tick_locked();
+    ui_draw_unlock();
+}
+
+void ui_status_live_refresh(void)
+{
+    ui_draw_lock();
+    ui_status_live_refresh_locked();
+    ui_draw_unlock();
+}
+
+void ui_status_set_portrait(bool p)
+{
+    ui_draw_lock();
+    ui_status_set_portrait_locked(p);
+    ui_draw_unlock();
+}
+
+void ui_status_exclusive(bool on)
+{
+    ui_draw_lock();
+    ui_status_exclusive_locked(on);
+    ui_draw_unlock();
+}
+
+void ui_status_touch(bool pressed, int nx, int ny)
+{
+    ui_draw_lock();
+    ui_status_touch_locked(pressed, nx, ny);
+    ui_draw_unlock();
+}
+
+void ui_status_show_frame(const uint16_t *rgb565, int w, int h, const char *caption)
+{
+    ui_draw_lock();
+    ui_status_show_frame_locked(rgb565, w, h, caption);
+    ui_draw_unlock();
+}
+
+void ui_redraw(void)
+{
+    ui_status_render();
+}
+
+void ui_status_dialog_tick(void)
+{
+    ui_draw_lock();
+    ui_dialog_tick();
+    ui_draw_unlock();
 }

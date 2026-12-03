@@ -4,6 +4,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
 
@@ -38,6 +39,22 @@ void ui_status_show_frame(const uint16_t *rgb565, int w, int h, const char *capt
 void ui_status_live_buttons(const char *const *labels, int n);
 /** Index of the button tapped since the last call, or -1. */
 int ui_status_live_button_poll(void);
+/*
+ * Modal dialogs, called BLOCKING from an action task (never from the UI task).
+ * ui_status_choose: pick one of n items (detail may be NULL). Returns index, -1 on
+ *                   cancel/timeout.
+ * ui_status_input:  text entry with the on-screen keyboard (and the Tab5
+ *                   Keyboard accessory). secret = password field with Show/Hide.
+ *                   buf holds the initial text and receives the result.
+ */
+int ui_status_choose(const char *title, const char *const *items, const char *const *detail, int n,
+                     uint32_t timeout_ms);
+bool ui_status_input(const char *title, char *buf, size_t len, bool secret, uint32_t timeout_ms);
+/** ~50 Hz from the main loop while a dialog may be open (hardware keyboard polling). */
+void ui_status_dialog_tick(void);
+/** On-screen key size in percent of the default (stored in NVS). */
+int ui_status_key_scale(void);
+void ui_status_set_key_scale(int percent);
 /** Refresh the footer (uptime + tallies). Call ~1 Hz. */
 void ui_status_tick(void);
 

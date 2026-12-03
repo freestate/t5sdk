@@ -1,0 +1,14 @@
+menu "Tab5 POST: network"
+
+    config NET_TEST_SSID
+        string "Test Wi-Fi SSID (used only if no network is stored)"
+        default ""
+        help
+            For bring-up/testing. Keep it in the local sdkconfig only (gitignored);
+            never put credentials into sdkconfig.defaults.
+
+    config NET_TEST_PASS
+        string "Test Wi-Fi password"
+        default ""
+
+endmenu

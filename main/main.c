@@ -21,6 +21,9 @@
 #include "touch.h"
 #include "tests.h"
 #include "nvs_flash.h"
+#include <stdlib.h>
+#include <sys/time.h>
+#include <time.h>
 #include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_app_desc.h"
@@ -136,6 +139,22 @@ void app_main(void)
     /* 3. I2C census: every chip, results go to its functional item */
     post_run("Board", "I2C bus", probe_i2c, NULL, T, POST_FAIL);
 
+    /* 3a. system clock from the RTC (UTC), local time Europe/Berlin */
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+    tzset();
+    struct tm rt;
+    if (board_rtc_get_utc(&rt) == ESP_OK) {
+        setenv("TZ", "UTC0", 1);          /* mktime interprets struct tm as local time */
+        tzset();
+        struct timeval tv = { .tv_sec = mktime(&rt) };
+        setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+        tzset();
+        settimeofday(&tv, NULL);
+        ESP_LOGI(TAG, "system clock set from RTC");
+    } else {
+        ESP_LOGW(TAG, "RTC holds no valid time (set via NTP once Wi-Fi is connected)");
+    }
+
     /* 3b. IMU */
     post_run("IMU", "BMI270", probe_imu, NULL, T, POST_FAIL);
 
@@ -156,6 +175,11 @@ void app_main(void)
     /* 6. display + touch */
     post_run("Display", "Panel", display_bringup, NULL, T + 2000, POST_FAIL);
 
+    test_keys_init(NULL);
+
+    /* 6b. Wi-Fi over the C6 (after the SD probe: shared SDMMC host) */
+    post_run("ESP32-C6", "Wi-Fi", test_wifi_init, NULL, 20000, POST_WARN);
+
     /* 7. final pin/rail snapshot (after the C6 switched WLAN power on) */
     post_run("Board", "IO expanders", probe_board_state, NULL, T, POST_WARN);
 
@@ -171,6 +195,8 @@ void app_main(void)
     bool was_pressed = false;
     for (int tick = 1;; tick++) {
         vTaskDelay(pdMS_TO_TICKS(20));
+
+        ui_status_dialog_tick();               /* hardware keyboard -> open text field */
 
         touch_point_t tp;
         if (touch_ready() && touch_read(&tp) == ESP_OK) {

@@ -1,0 +1,8 @@
+# tm5os partition table (16 MB flash)
+# nvs / phy_init keep the exact offsets of "Single factory app, large" so stored
+# settings (camera WB, volume, Wi-Fi credentials) survive the switch.
+# Name,     Type, SubType, Offset,   Size
+nvs,        data, nvs,     0x9000,   0x6000
+phy_init,   data, phy,     0xf000,   0x1000
+factory,    app,  factory, 0x10000,  6M
+storage,    data, fat,     ,         8M

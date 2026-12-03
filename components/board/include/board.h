@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 #include "esp_err.h"
 #include "driver/i2c_master.h"
 #include "board_pins.h"
@@ -57,6 +58,11 @@ esp_err_t board_lcd_reset(void);
 const char *board_iox_pin_name(int chip, int pin);
 /** True if the last bus recovery at init had to clock out a stuck slave. */
 bool board_i2c_was_recovered(void);
+
+/* ---- RX8130CE RTC (stores UTC) ------------------------------------------ */
+/** ESP_ERR_INVALID_STATE if the RTC holds no valid time (never set). */
+esp_err_t board_rtc_get_utc(struct tm *t);
+esp_err_t board_rtc_set_utc(const struct tm *t);
 
 /** Drive WLAN_PWR_EN (IOX2 P0) for the ESP32-C6. */
 esp_err_t board_wlan_power(bool on);

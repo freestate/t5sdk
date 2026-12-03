@@ -6,14 +6,41 @@
 #include "driver/ppa.h"
 #include "sdkconfig.h"
 
-static uint16_t *s_fb;
+static uint16_t *s_fb;            /* current drawing target (visible, or hidden inside a frame) */
+static uint16_t *s_bufs[2];
+static int s_front;               /* index of the visible buffer */
+static bool s_in_frame;
+static gfx_flip_fn s_flip;
 static int s_pw, s_ph;
 
-void gfx_bind(uint16_t *fb, int phys_w, int phys_h)
+void gfx_bind(uint16_t *fb0, uint16_t *fb1, int phys_w, int phys_h, gfx_flip_fn flip)
 {
-    s_fb = fb;
+    s_bufs[0] = fb0;
+    s_bufs[1] = fb1;
+    s_front = 0;
+    s_fb = fb0;
+    s_flip = flip;
     s_pw = phys_w;
     s_ph = phys_h;
+}
+
+void gfx_begin_frame(void)
+{
+    if (s_bufs[1] && s_flip && !s_in_frame) {
+        s_in_frame = true;
+        s_fb = s_bufs[!s_front];          /* draw where the panel is not looking */
+    }
+}
+
+void gfx_end_frame(void)
+{
+    if (!s_in_frame) {
+        gfx_flush();                      /* single-buffer fallback */
+        return;
+    }
+    s_in_frame = false;
+    s_flip(s_fb);                         /* cache write-back + switch at next vsync */
+    s_front = !s_front;                   /* s_fb is the visible buffer now */
 }
 
 bool gfx_ready(void)

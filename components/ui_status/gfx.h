@@ -14,8 +14,19 @@ typedef enum {
 
 #define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 
-/* Set by display.c once the DPI framebuffer exists. */
-void gfx_bind(uint16_t *fb, int phys_w, int phys_h);
+/* Set by display.c once the DPI framebuffer(s) exist. fb1 may be NULL (single buffer).
+ * flip(buf) must put `buf` on screen and return once the previous buffer is no
+ * longer scanned out (after the next vsync). */
+typedef void (*gfx_flip_fn)(uint16_t *buf);
+void gfx_bind(uint16_t *fb0, uint16_t *fb1, int phys_w, int phys_h, gfx_flip_fn flip);
+
+/*
+ * Double buffering for full redraws: gfx_begin_frame() redirects drawing to the
+ * hidden buffer, gfx_end_frame() shows it at the next vsync. Outside a frame,
+ * drawing goes to the visible buffer (small partial updates + gfx_flush()).
+ */
+void gfx_begin_frame(void);
+void gfx_end_frame(void);
 bool gfx_ready(void);
 void gfx_set_rotation(gfx_rot_t r);
 gfx_rot_t gfx_rotation(void);

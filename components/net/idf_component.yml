@@ -1,0 +1,7 @@
+# Wi-Fi on the ESP32-P4 through the ESP32-C6 co-processor (SDIO).
+# esp_hosted 3.x needs ESP-IDF >= 5.5; on 5.4 we stay on the 2.x line.
+dependencies:
+  espressif/esp_wifi_remote:
+    version: "~1.6.3"
+  espressif/esp_hosted:
+    version: "~2.13"

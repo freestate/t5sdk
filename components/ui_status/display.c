@@ -16,6 +16,7 @@
 #include "driver/ledc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 
 static const char *TAG = "ui.display";
 
@@ -26,6 +27,24 @@ static esp_ldo_channel_handle_t s_phy_ldo;
 static esp_lcd_dsi_bus_handle_t s_dsi;
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
+static SemaphoreHandle_t s_vsync;
+
+static bool on_refresh_done(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *ctx)
+{
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s_vsync, &woken);
+    return woken == pdTRUE;
+}
+
+/* show `buf` (one of the DPI frame buffers) and wait until the old one is no longer scanned */
+static void flip(uint16_t *buf)
+{
+    xSemaphoreTake(s_vsync, 0);                     /* drop a stale event */
+    esp_lcd_panel_draw_bitmap(s_panel, 0, 0, TAB5_LCD_H_RES, TAB5_LCD_V_RES, buf);
+    if (xSemaphoreTake(s_vsync, pdMS_TO_TICKS(50)) != pdTRUE) {
+        ESP_LOGW(TAG, "no refresh-done event within 50 ms");
+    }
+}
 
 static esp_err_t backlight_init(void)
 {
@@ -92,7 +111,7 @@ esp_err_t ui_display_init(void)
         .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
         .dpi_clock_freq_mhz = CONFIG_UI_DPI_CLOCK_MHZ,
         .in_color_format = LCD_COLOR_FMT_RGB565,
-        .num_fbs = 1,
+        .num_fbs = 2,                     /* double buffering: no flashing on redraws */
         .video_timing = {
             .h_size = TAB5_LCD_H_RES,
             .v_size = TAB5_LCD_V_RES,
@@ -121,15 +140,20 @@ esp_err_t ui_display_init(void)
     /* 6. start DPI video stream */
     ESP_GOTO_ON_ERROR(esp_lcd_panel_init(s_panel), err, TAG, "DPI start");
 
-    void *fb = NULL;
-    ESP_GOTO_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(s_panel, 1, &fb), err, TAG, "get fb");
-    gfx_bind(fb, TAB5_LCD_H_RES, TAB5_LCD_V_RES);
+    void *fb0 = NULL, *fb1 = NULL;
+    ESP_GOTO_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(s_panel, 2, &fb0, &fb1), err, TAG, "get fbs");
+    s_vsync = xSemaphoreCreateBinary();
+    ESP_GOTO_ON_FALSE(s_vsync, ESP_ERR_NO_MEM, err, TAG, "vsync sem");
+    esp_lcd_dpi_panel_event_callbacks_t cbs = { .on_refresh_done = on_refresh_done };
+    ESP_GOTO_ON_ERROR(esp_lcd_dpi_panel_register_event_callbacks(s_panel, &cbs, NULL), err, TAG, "dpi callbacks");
+    gfx_bind(fb0, fb1, TAB5_LCD_H_RES, TAB5_LCD_V_RES, flip);
+    gfx_begin_frame();
     gfx_fill_rect(0, 0, gfx_w(), gfx_h(), 0);
-    gfx_flush();
+    gfx_end_frame();
 
     backlight_set(CONFIG_UI_BACKLIGHT_PERCENT);
-    ESP_LOGI(TAG, "display up: %dx%d native, rendering 1280x720 landscape, fb %p",
-             TAB5_LCD_H_RES, TAB5_LCD_V_RES, fb);
+    ESP_LOGI(TAG, "display up: %dx%d native, double-buffered (fb %p / %p)",
+             TAB5_LCD_H_RES, TAB5_LCD_V_RES, fb0, fb1);
     return ESP_OK;
 
 err:

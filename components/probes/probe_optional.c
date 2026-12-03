@@ -15,6 +15,7 @@
 #include "sd_pwr_ctrl_by_on_chip_ldo.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "probe.opt";
 static const char *G = "Removable";
@@ -88,7 +89,9 @@ void probe_sdcard(void *arg)
         }
         sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_0);
     }
-    sdmmc_host_deinit();
+#if !CONFIG_ESP_HOSTED_ENABLED
+    sdmmc_host_deinit();          /* with Wi-Fi, slot 1 (C6) stays in use: free only slot 0 */
+#endif
     sd_pwr_ctrl_del_on_chip_ldo(pwr);
     probe_sdmmc_unlock();
 }
@@ -198,6 +201,69 @@ bool probe_keyboard_poll(void)
     ESP_LOGI(TAG, "keyboard %s", now ? "plugged in" : "removed");
     kbd_report(found, 0);
     return true;
+}
+
+/*
+ * Text input from the A164 keyboard: "string mode" (M5Stack protocol, see
+ * M5Tab5-Keyboard-UserDemo, MIT): REG 0x10 = 2, INT_STA (0x01) bit2 = chars
+ * pending, EVENT_NUM (0x02), per event CHAR_EVENT_LEN (0x40) and
+ * CHAR_EVENT_BASE (0x50) = [modifier, chars...], INT_STA cleared by writing 0.
+ */
+static i2c_master_dev_handle_t s_kbd_dev;
+static bool s_kbd_string_mode;
+
+static esp_err_t kbd_rd(uint8_t reg, uint8_t *b, size_t n)
+{
+    return i2c_master_transmit_receive(s_kbd_dev, &reg, 1, b, n, CONFIG_TAB5_I2C_XFER_TIMEOUT_MS);
+}
+
+static esp_err_t kbd_wr(uint8_t reg, uint8_t v)
+{
+    uint8_t b[2] = { reg, v };
+    return i2c_master_transmit(s_kbd_dev, b, 2, CONFIG_TAB5_I2C_XFER_TIMEOUT_MS);
+}
+
+int probe_keyboard_read_chars(char *out, int max)
+{
+    if (!s_kbd_ready || !s_kbd_present || max <= 1) {
+        s_kbd_string_mode = false;   /* re-arm after a re-plug */
+        return 0;
+    }
+    if (!s_kbd_dev) {
+        i2c_device_config_t dc = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = s_kbd_addr,
+                                   .scl_speed_hz = 100000 };
+        if (i2c_master_bus_add_device(s_kbd_bus, &dc, &s_kbd_dev) != ESP_OK) {
+            return 0;
+        }
+    }
+    if (!s_kbd_string_mode) {
+        if (kbd_wr(0x10, 2) != ESP_OK) {
+            return 0;
+        }
+        kbd_wr(0x01, 0);
+        s_kbd_string_mode = true;
+        ESP_LOGI(TAG, "keyboard: string mode on");
+    }
+    uint8_t sta = 0, cnt = 0;
+    if (kbd_rd(0x01, &sta, 1) != ESP_OK || !(sta & 0x04)) {
+        return 0;
+    }
+    int n = 0;
+    if (kbd_rd(0x02, &cnt, 1) == ESP_OK) {
+        for (int e = 0; e < cnt && e < 16; e++) {
+            uint8_t len = 0, buf[16];
+            if (kbd_rd(0x40, &len, 1) != ESP_OK || len == 0 || len > 15 || kbd_rd(0x50, buf, len + 1) != ESP_OK) {
+                break;
+            }
+            ESP_LOGI(TAG, "keyboard: mod 0x%02X len %u first 0x%02X", buf[0], len, buf[1]);   /* for key mapping */
+            for (int i = 1; i <= len && n < max - 1; i++) {
+                out[n++] = (char)buf[i];
+            }
+        }
+    }
+    kbd_wr(0x01, 0);
+    out[n] = 0;
+    return n;
 }
 
 /* ---- Battery / charger: INA226 (0x41) + charge lines on 0x44 ------------- */
