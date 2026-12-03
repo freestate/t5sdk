@@ -42,11 +42,12 @@ typedef struct {
 typedef void (*post_live_fn)(int item);
 typedef void (*post_action_fn)(int item);
 
-#define POST_MAX_ACTIONS 4
+#define POST_MAX_ACTIONS 6
 
 typedef struct {
     char label[16];
     post_action_fn fn;
+    bool instant;        /* runs at once in the UI task, also while another action runs */
 } post_action_t;
 
 typedef struct {
@@ -102,6 +103,15 @@ bool post_live_run(int idx);
 
 /** Add a button to an item. fn runs in a background task when tapped. */
 void post_action_add(int idx, const char *label, post_action_fn fn);
+/**
+ * Add an INSTANT button: fn must be quick (no blocking I/O beyond a few I2C
+ * transfers). It runs directly when tapped, even while a normal action runs
+ * (e.g. volume during playback).
+ */
+void post_action_add_instant(int idx, const char *label, post_action_fn fn);
+bool post_action_is_instant(int idx, int k);
+/** Run instant action k of item idx in the caller's task. */
+void post_action_run_instant(int idx, int k);
 /** Start action k of item idx. Only one action runs at a time; false if busy/invalid. */
 bool post_action_start(int idx, int k);
 /** Ask the running action to stop (it polls post_action_cancelled()). */

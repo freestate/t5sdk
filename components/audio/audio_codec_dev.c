@@ -22,6 +22,7 @@ static const char *TAG = "audio";
 
 static i2s_chan_handle_t s_tx, s_rx;
 static esp_codec_dev_handle_t s_spk, s_mic;
+static int s_vol = CONFIG_AUDIO_VOLUME;
 
 const char *audio_backend_name(void)
 {
@@ -120,7 +121,23 @@ esp_err_t audio_write(const int16_t *buf, size_t n)
 esp_err_t audio_set_volume(int percent)
 {
     ESP_RETURN_ON_FALSE(s_spk, ESP_ERR_INVALID_STATE, TAG, "not initialised");
-    return esp_codec_dev_set_out_vol(s_spk, percent) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
+    percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    if (esp_codec_dev_set_out_vol(s_spk, percent) != ESP_CODEC_DEV_OK) {
+        return ESP_FAIL;
+    }
+    s_vol = percent;
+    return ESP_OK;
+}
+
+int audio_get_volume(void)
+{
+    return s_vol;
+}
+
+float audio_volume_db(int percent)
+{
+    /* esp_codec_dev default curve: linear 0 % = -50 dB .. 100 % = 0 dB */
+    return percent <= 0 ? -96.0f : -50.0f + 0.5f * percent;
 }
 
 esp_err_t audio_set_mic_gain(int db)

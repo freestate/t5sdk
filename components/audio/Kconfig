@@ -24,7 +24,7 @@ menu "Tab5 POST: audio"
 
     config AUDIO_MIC_GAIN_DB
         int "Microphone gain (dB)"
-        default 30
+        default 37
         range 0 37
 
 endmenu

@@ -28,6 +28,9 @@ esp_err_t audio_read(int16_t *buf, size_t n);
 esp_err_t audio_write(const int16_t *buf, size_t n);
 
 esp_err_t audio_set_volume(int percent);
+int audio_get_volume(void);
+/** Output attenuation in dB for a volume setting (backend curve; 0 dB = full scale). */
+float audio_volume_db(int percent);
 esp_err_t audio_set_mic_gain(int db);
 /** Speaker amplifier (SPK_EN, 0x43 P1). */
 esp_err_t audio_speaker_enable(bool on);

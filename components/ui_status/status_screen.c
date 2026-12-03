@@ -406,13 +406,14 @@ static void draw_item(void)
             rect_t r = { gap + k * (bw + gap), bottom + gap, bw, bh };
             s_ui.actions[k] = r;
             bool running = busy && bi == s_ui.item && bk == k;
-            uint16_t bg = running ? C_WARN : busy ? C_ROW : (s_ui.pressed == TARGET_ACTION(k) ? C_TILE_ON : C_HDR);
+            bool blocked = busy && !running && !s_item.actions[k].instant;   /* instant buttons stay live */
+            uint16_t bg = running ? C_WARN : blocked ? C_ROW : (s_ui.pressed == TARGET_ACTION(k) ? C_TILE_ON : C_HDR);
             gfx_fill_rect(r.x, r.y, r.w, r.h, bg);
-            frame(r.x, r.y, r.w, r.h, 3, busy && !running ? C_ROW : C_DIM);
+            frame(r.x, r.y, r.w, r.h, 3, blocked ? C_ROW : C_DIM);
             const char *txt = running ? "RUNNING" : s_item.actions[k].label;
-            int ts = gfx_text_width(4, txt) <= r.w - 24 ? 4 : 3;
+            int ts = gfx_text_width(4, txt) <= r.w - 24 ? 4 : gfx_text_width(3, txt) <= r.w - 16 ? 3 : 2;
             gfx_text(r.x + (r.w - gfx_text_width(ts, txt)) / 2, r.y + (r.h - 7 * ts) / 2, ts,
-                     running ? C_BLACK : busy ? C_DIM : C_TEXT, txt);
+                     running ? C_BLACK : blocked ? C_DIM : C_TEXT, txt);
         }
     }
     const int avail = bottom - y0;
@@ -496,7 +497,8 @@ static int hit(int x, int y)
     }
     for (int k = 0; k < s_ui.nactions; k++) {
         if (in(&s_ui.actions[k], x, y)) {
-            return post_action_busy(NULL, NULL) ? TARGET_NONE : TARGET_ACTION(k);
+            bool ok = post_action_is_instant(s_ui.item, k) || !post_action_busy(NULL, NULL);
+            return ok ? TARGET_ACTION(k) : TARGET_NONE;
         }
     }
     for (int k = 0; k < s_ui.ntiles; k++) {
@@ -535,6 +537,11 @@ void ui_status_touch(bool pressed, int nx, int ny)
     if (IS_ACTION(t)) {
         int k = -10 - t;
         ESP_LOGI(TAG, "action %d on item %d", k, s_ui.item);
+        if (post_action_is_instant(s_ui.item, k)) {
+            post_action_run_instant(s_ui.item, k);   /* quick, runs right here */
+            ui_status_render();                      /* new value + button back to normal */
+            return;
+        }
         post_action_start(s_ui.item, k);
     } else if (t == TARGET_BACK) {
         s_ui.view = s_ui.view == VIEW_ITEM ? VIEW_GROUP : VIEW_OVERVIEW;

@@ -285,7 +285,7 @@ bool post_action_cancelled(void)
     return s_act_cancel;
 }
 
-void post_action_add(int idx, const char *label, post_action_fn fn)
+static void action_add(int idx, const char *label, post_action_fn fn, bool instant)
 {
     if (!idx_ok(idx)) {
         return;
@@ -295,10 +295,33 @@ void post_action_add(int idx, const char *label, post_action_fn fn)
     if (it->nactions < POST_MAX_ACTIONS) {
         strlcpy(it->actions[it->nactions].label, label, sizeof(it->actions[0].label));
         it->actions[it->nactions].fn = fn;
+        it->actions[it->nactions].instant = instant;
         it->nactions++;
         s_gen++;
     }
     taskEXIT_CRITICAL(&s_mux);
+}
+
+void post_action_add(int idx, const char *label, post_action_fn fn)
+{
+    action_add(idx, label, fn, false);
+}
+
+void post_action_add_instant(int idx, const char *label, post_action_fn fn)
+{
+    action_add(idx, label, fn, true);
+}
+
+bool post_action_is_instant(int idx, int k)
+{
+    return idx_ok(idx) && k >= 0 && k < s_items[idx].nactions && s_items[idx].actions[k].instant;
+}
+
+void post_action_run_instant(int idx, int k)
+{
+    if (post_action_is_instant(idx, k)) {
+        s_items[idx].actions[k].fn(idx);
+    }
 }
 
 bool post_action_busy(int *idx, int *k)
@@ -328,7 +351,7 @@ static void action_task(void *arg)
 
 bool post_action_start(int idx, int k)
 {
-    if (!idx_ok(idx) || k < 0 || k >= s_items[idx].nactions) {
+    if (!idx_ok(idx) || k < 0 || k >= s_items[idx].nactions || s_items[idx].actions[k].instant) {
         return false;
     }
     taskENTER_CRITICAL(&s_mux);
