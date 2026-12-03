@@ -1,0 +1,169 @@
+# t5sdk — architecture
+
+How the SDK is put together, and why. Read this before you change a component or build on it.
+For the individual functions see each component's `README.md` (index: `API.md`, planned);
+for pins and buses see [HARDWARE.md](HARDWARE.md).
+
+## 1. Layers
+
+```
+  your app (app_main)                      apps/diagnostics (self-test, not part of the SDK)
+        │                                        │  post · probes · tests · ui_status
+        ▼                                        ▼
+  ┌───────────────┐  ┌──────────────────────────────────────────────────────────┐
+  │  tab5_lvgl    │  │ tab5   — tab5_init(): one-call bring-up                  │  convenience
+  └──────┬────────┘  └───────────────────────────┬──────────────────────────────┘
+         ▼                                       ▼
+  display · touch · kbd · imu · audio · camera · net · systime                     device drivers
+         │                                       │
+         ▼                                       ▼
+  board  — internal I2C bus + recovery, IO expanders, rails, reset lines,          board layer
+           C6 power-up, INA226, RTC
+         │
+         ▼
+  ESP-IDF 5.4 (+ esp_codec_dev, esp_video, esp_hosted / esp_wifi_remote, LVGL 9.2)
+```
+
+- **`board`** is the only component that touches the IO expanders and owns the internal
+  I2C bus. Everything else goes through it.
+- **Device drivers** each wrap one chip or subsystem. They depend on `board` (and `display`
+  for `tab5_lvgl`), never on each other's internals.
+- **`tab5`** and **`tab5_lvgl`** add nothing new to the hardware: they call the drivers in
+  the right order and connect them to LVGL. An app can skip both and call the drivers itself.
+- **Hardware never depends on UI.** No SDK component includes LVGL (except `tab5_lvgl`),
+  the diagnostics registry or any drawing code. The diagnostics app reaches the screen only
+  through its own `post_ui.h` interface.
+
+| Component | Depends on (public · private) |
+|---|---|
+| `board` | esp_driver_i2c, esp_driver_gpio · esp_timer |
+| `display` | esp_lcd · board, LEDC, PPA |
+| `touch` | board · GPIO |
+| `kbd` | — · board, I2C, GPIO |
+| `imu` | board |
+| `audio` | — · board, I2S, I2C, esp_codec_dev |
+| `camera` | — · board, nvs_flash, esp_video, esp_cam_sensor |
+| `net` | esp_wifi, esp_netif, esp_event · board, nvs_flash, esp_wifi_remote, esp_hosted |
+| `systime` | — · board, esp_netif, lwip |
+| `tab5` | — · board, display, touch, imu, kbd, systime |
+| `tab5_lvgl` | lvgl, display · touch, kbd, imu |
+
+## 2. Bring-up order
+
+`tab5_init()` runs these steps. If you bring the board up by hand, keep the order: each
+step fixes a trap found on real hardware.
+
+| # | Step | Why it is here |
+|---|---|---|
+| 1 | `board_c6_early_pins()` | esp_hosted's constructor (runs before `app_main`) starts the SDMMC driver, which drives SDIO D3 (G8) high into the still unpowered C6 and back-powers it. Releasing G8 must come first. |
+| 2 | `board_i2c_init()` | Clocks out a slave that holds SDA low (e.g. after a reset mid-transfer), then creates the bus. |
+| 3 | `board_power_init()` | The IO expanders keep their outputs across a P4 reset (speaker amp on, camera out of reset). Every owned output is put into a known safe state. |
+| 4 | `board_lcd_reset()` | Resets panel and touch together. LCD_RST is released to input + pull-up, never driven high. |
+| 5 | `display_init()` | DSI panel; both frame buffers cleared before the backlight comes on (no garbage flash). |
+| 6 | `touch_init()`, `imu_init()`, `kbd_init()`, `systime_init()` | Optional parts: a failure only logs a warning. The IMU needs its 8 KB config image uploaded or reads zeros. |
+
+Not started by `tab5_init()`, on purpose:
+
+- **Wi-Fi** — `net_service_start()` powers the C6 itself (`board_c6_power_on()`: RESET low →
+  WLAN_PWR_EN → settle → SDIO pull-ups; pull-ups before power would back-power the C6).
+- **Audio** — `audio_init()`; the speaker amp stays off until `audio_speaker_enable()`.
+- **Camera** — `camera_init()` releases CAM_RST only when the camera is used.
+
+Fatal errors (I2C bus, expanders, display) are returned from `tab5_init()`; the app decides.
+
+## 3. Ownership
+
+Shared hardware has exactly one owner, and the owner is visible in the API.
+
+| Resource | Owner | How others use it |
+|---|---|---|
+| Internal I2C bus (G31/G32) | `board` | `board_i2c_*()` — one mutex around every transfer and every recovery |
+| IO expander registers | `board` (private) | Read-only: `board_iox_snapshot()` |
+| Power rails (SPK, EXT5V, USB5V, WLAN) | reference-counted per owner | `board_rail_set(rail, "owner", on)` — a rail stays on while any owner holds it |
+| Reset lines (LCD, TP, CAM) | `board` | `board_reset_line(line, asserted)` |
+| Keyboard bus (I2C1, G0/G1) | the `kbd` task | Characters through a queue: `kbd_read()` |
+| SDIO + C6 RESET | esp_hosted (after `board_c6_power_on()`) | `net_*()` or the standard `esp_wifi` API |
+| I2S | `audio` | `audio_read()` / `audio_write()` |
+| Frame buffers | `display` | `display_flip()`, `display_blit()`; LVGL through `tab5_lvgl` |
+
+Deliberately never driven by the firmware: the charger lines (`CHG_EN`, `nCHG_QC_EN`) and
+`PWROFF_PULSE` (it switches the device off).
+
+Known gap: `esp_codec_dev` and `esp_video` (SCCB) use the I2C bus handle directly, so a bus
+recovery is not serialised against them. They only talk while audio or camera are being set up.
+
+## 4. Tasks and threading
+
+The SDK creates these tasks; everything else runs in the caller's task.
+
+| Task | Created by | Priority | Stack | Job |
+|---|---|---|---|---|
+| `lvgl` | `tab5_lvgl_start()` | 4 (`CONFIG_TAB5_LVGL_TASK_PRIORITY`) | 8 KB | LVGL timer handler, input devices, autorotate |
+| `kbd` | `kbd_init()` | 3 | 3 KB | Keyboard hot-plug (ACK every 1 s), event reads → queue |
+| `net_svc` | `net_service_start()` | 3 | 6 KB | Link up, auto-connect, reconnect with back-off, NTP → RTC |
+
+Rules:
+
+- **LVGL** runs in its own task. From any other task wrap LVGL calls in
+  `tab5_lvgl_lock()` / `tab5_lvgl_unlock()`. Event callbacks already run in the LVGL task.
+- **Single-consumer calls** — `touch_read()`, `imu_orientation_update()`, `camera_grab()`,
+  `kbd_read()`: call each from one task only. With `tab5_lvgl` that task is the LVGL task.
+- **Thread-safe** — `board_*` functions once `tab5_init()` (or the board init calls) has run, `display_blit()`, `audio_set_volume()` while
+  another task streams, `tab5_lvgl_set_orientation()`. The component READMEs state this per function.
+- **Callbacks** from `net` (`net_set_callback()`) run in the `net_svc` task: keep them short,
+  and take the LVGL lock before touching the UI.
+
+## 5. Bounded calls and errors
+
+- **Nothing waits forever.** Every I2C transfer has a timeout
+  (`CONFIG_TAB5_I2C_XFER_TIMEOUT_MS`); every blocking call takes a `timeout_ms` or has a fixed
+  upper bound (`display_flip()` ≤ 50 ms). The exception is explicit: `tab5_lvgl_lock(-1)`.
+- **I2C recovery at runtime.** A transfer that times out, or fails while SDA/SCL are held low,
+  triggers a bus reset (9 clocks + STOP), at most once per `CONFIG_TAB5_I2C_RECOVER_MIN_MS`.
+  Error counters per address: `board_i2c_errors()`, `board_i2c_recoveries()`.
+- **Errors are `esp_err_t`.** Missing optional hardware (keyboard unplugged, RTC never set) is a
+  state, not a crash: `kbd_present()`, `systime_source()`, `ESP_ERR_INVALID_STATE` /
+  `ESP_ERR_NOT_FOUND`.
+- **Background services retry.** The Wi-Fi service reconnects with back-off (2 s up to
+  `CONFIG_NET_RETRY_MAX_MS`) and re-syncs NTP after every connection.
+
+## 6. Configuration
+
+Today options come from Kconfig (`idf.py menuconfig`); `sdkconfig.defaults` of each app carries
+everything the board needs. Init functions that take a config struct (`tab5_init()`,
+`tab5_lvgl_start()`) accept `NULL` for the defaults.
+
+Planned for Arduino (see [ROADMAP.md](ROADMAP.md) §5): every Kconfig option the SDK reads
+becomes a runtime setting with the Kconfig value as its default, because a precompiled
+Arduino core has a fixed `sdkconfig`.
+
+## 7. Building an app on the SDK
+
+Each app is its own ESP-IDF project. List only the SDK components you use:
+
+```cmake
+cmake_minimum_required(VERSION 3.16)
+set(SDK "${CMAKE_CURRENT_LIST_DIR}/../../components")   # path to t5sdk/components
+set(EXTRA_COMPONENT_DIRS ${SDK}/board ${SDK}/display ${SDK}/touch ${SDK}/imu ${SDK}/kbd
+                         ${SDK}/systime ${SDK}/tab5 ${SDK}/tab5_lvgl)
+set(COMPONENTS main)          # build only what main (and its dependencies) need
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(my_app)
+```
+
+and in `main/CMakeLists.txt`: `idf_component_register(SRCS "main.c" PRIV_REQUIRES tab5 tab5_lvgl display)`.
+
+**Never point `EXTRA_COMPONENT_DIRS` at the whole `components/` directory.** `net` brings in
+esp_hosted, which is linked whole-archive and starts SDIO from a constructor at boot — in
+every app, even one without Wi-Fi. `examples/hello_lvgl` is the reference setup.
+
+## 8. The diagnostics app
+
+`apps/diagnostics` is a separate app built on the SDK, not part of it:
+
+- `post` — registry of tests, runner (one worker task per probe, cancellable, bounded),
+  actions, deferred NVS writes, and the `post_ui.h` interface (choose, text input, frame view).
+- `probes` / `tests` — one test per chip or bus; they use SDK APIs and `post_ui.h` only.
+- `ui_status` — its own small renderer (no LVGL) that implements `post_ui.h`.
+
+It is both the self-test for users and the proof that every SDK claim holds on hardware.

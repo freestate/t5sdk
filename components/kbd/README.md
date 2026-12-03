@@ -11,4 +11,4 @@ check every second), "string mode" setup, event reads. Characters arrive through
 | `kbd_present()`, `kbd_presence_changes()` | Hot-plug state |
 
 Thread-safe (queue). Use one consumer: the LVGL port, or your own loop.
-Unverified: key codes of special keys and INT behaviour on key presses (see the open list).
+Unverified: key codes of special keys and INT behaviour on key presses (see `documentation/HARDWARE.md`).
