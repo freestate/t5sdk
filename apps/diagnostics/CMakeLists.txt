@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.16)
 # managed dependencies into the build)
 set(SDK "${CMAKE_CURRENT_LIST_DIR}/../../components")
 set(EXTRA_COMPONENT_DIRS ${SDK}/board ${SDK}/display ${SDK}/touch ${SDK}/imu ${SDK}/kbd ${SDK}/systime
-                         ${SDK}/audio ${SDK}/camera ${SDK}/net)
+                         ${SDK}/audio ${SDK}/camera ${SDK}/net ${SDK}/storage)
 
 # PROJECT_VER comes from `git describe` (e.g. v0.1.0 on a release tag).
 # build only what main needs (otherwise every SDK component - and esp_hosted

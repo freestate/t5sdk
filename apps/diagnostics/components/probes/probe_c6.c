@@ -28,29 +28,16 @@
 
 static const char *TAG = "probe.c6";
 
-static SemaphoreHandle_t s_sdmmc_lock;
-static portMUX_TYPE s_init_mux = portMUX_INITIALIZER_UNLOCKED;
-
+/* the SDMMC controller is shared with the microSD slot: one lock for every slot
+ * init/release in the firmware (board_sdmmc_lock, also used by net and storage) */
 bool probe_sdmmc_lock(uint32_t timeout_ms)
 {
-    if (!s_sdmmc_lock) {
-        SemaphoreHandle_t m = xSemaphoreCreateMutex();
-        taskENTER_CRITICAL(&s_init_mux);
-        if (!s_sdmmc_lock) {
-            s_sdmmc_lock = m;
-            m = NULL;
-        }
-        taskEXIT_CRITICAL(&s_init_mux);
-        if (m) {
-            vSemaphoreDelete(m);
-        }
-    }
-    return s_sdmmc_lock && xSemaphoreTake(s_sdmmc_lock, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+    return board_sdmmc_lock(timeout_ms);
 }
 
 void probe_sdmmc_unlock(void)
 {
-    xSemaphoreGive(s_sdmmc_lock);
+    board_sdmmc_unlock();
 }
 
 static uint32_t ms_since(int64_t t0)

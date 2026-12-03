@@ -27,6 +27,7 @@
 #include "tests.h"
 #include "debug_console.h"
 #include "systime.h"
+#include "storage.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 #include "esp_log.h"
@@ -186,14 +187,15 @@ void app_main(void)
     ESP_LOGI(TAG, " PolyForm Noncommercial 1.0.0 - licences: github.com/freestate/t5sdk");
     ESP_LOGI(TAG, "=====================================================");
 
-    /* NVS: persistent settings (e.g. camera white balance) */
-    esp_err_t nv = nvs_flash_init();
-    if (nv == ESP_ERR_NVS_NO_FREE_PAGES || nv == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        nv = nvs_flash_init();
+    /* NVS: persistent settings (e.g. camera white balance); LittleFS on the internal flash */
+    if (storage_nvs_init() != ESP_OK) {
+        ESP_LOGW(TAG, "NVS init failed (settings will not persist)");
     }
-    if (nv != ESP_OK) {
-        ESP_LOGW(TAG, "NVS init failed: %s (settings will not persist)", esp_err_to_name(nv));
+    if (storage_flash_mount(NULL) == ESP_OK) {
+        size_t total, used;
+        storage_flash_info(&total, &used);
+        post_fact(post_item("Core", "Flash"), "Filesystem", "LittleFS " CONFIG_STORAGE_FLASH_BASE_PATH ", %u of %u KB used",
+                  (unsigned)(used >> 10), (unsigned)(total >> 10));
     }
 
     const uint32_t T = CONFIG_POST_PROBE_TIMEOUT_MS;

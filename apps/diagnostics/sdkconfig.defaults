@@ -50,3 +50,10 @@ CONFIG_EH_HOST_PORT_DMA_PREFER_SPIRAM=y
 
 # Task list with stack high-water marks (development console: tasks)
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+
+# FAT long file names on the microSD card
+CONFIG_FATFS_LFN_HEAP=y
+
+# VFS slots: console, esp_video devices, FAT (microSD), LittleFS and lwIP sockets each take one;
+# the default 8 runs out and lwIP aborts at Wi-Fi start (ESP_ERR_NO_MEM)
+CONFIG_VFS_MAX_COUNT=16

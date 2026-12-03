@@ -15,9 +15,9 @@
 #include "esp_timer.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
-#include "driver/sdmmc_host.h"
-#include "sdmmc_cmd.h"
-#include "sd_pwr_ctrl_by_on_chip_ldo.h"
+#include <unistd.h>
+#include "storage.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
@@ -31,74 +31,129 @@ static uint32_t ms_since(int64_t t0)
 }
 
 /* ---- microSD on SDMMC slot 0 (G39..G44, IOMUX), IO powered by LDO_VO4 ---- */
+/* microSD through the storage component: mounted at boot (if a card is in), stays mounted */
+#define SD_TEST_BYTES (4u << 20)
+#define SD_TEST_CHUNK (32u << 10)
+#define SD_TEST_FILE  "/sdcard/t5speed.bin"
+static int s_sd_it = -1;
+
+static void sd_show(int it)
+{
+    storage_sd_info_t i;
+    if (storage_sd_info(&i) == ESP_OK) {
+        post_fact_live(it, "State", "mounted at " CONFIG_STORAGE_SD_BASE_PATH);
+        post_fact(it, "Card", "'%s', %llu MB", i.name, (unsigned long long)(i.capacity_bytes >> 20));
+        post_fact_live(it, "Free", "%llu of %llu MB (FAT)", (unsigned long long)(i.free_bytes >> 20),
+                       (unsigned long long)(i.total_bytes >> 20));
+        post_fact(it, "Bus", "SDMMC slot 0, %u-bit @ %lu kHz", i.bus_width, (unsigned long)i.freq_khz);
+    } else {
+        post_fact_live(it, "State", "not mounted - insert a card, tap Mount");
+    }
+}
+
+/* [Speed test]: write + read back 4 MB, report MB/s, delete the file */
+static void act_sd_speed(int it)
+{
+    if (!storage_sd_mounted()) {
+        post_fact_live(it, "Speed", "no card mounted");
+        return;
+    }
+    uint8_t *buf = heap_caps_malloc(SD_TEST_CHUNK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (!buf) {
+        post_fact_live(it, "Speed", "no memory");
+        return;
+    }
+    for (size_t k = 0; k < SD_TEST_CHUNK; k++) {
+        buf[k] = (uint8_t)(k * 31 + 7);
+    }
+    post_fact_live(it, "Speed", "writing 4 MB...");
+    FILE *f = fopen(SD_TEST_FILE, "wb");
+    int64_t t0 = esp_timer_get_time();
+    size_t done = 0;
+    while (f && done < SD_TEST_BYTES && !post_action_cancelled() &&
+           fwrite(buf, 1, SD_TEST_CHUNK, f) == SD_TEST_CHUNK) {
+        done += SD_TEST_CHUNK;
+    }
+    if (f) {
+        fflush(f);
+        fsync(fileno(f));
+        fclose(f);
+    }
+    const int64_t t1 = esp_timer_get_time();
+    bool ok = done == SD_TEST_BYTES;
+    size_t rd = 0;
+    if (ok) {
+        post_fact_live(it, "Speed", "reading 4 MB...");
+        f = fopen(SD_TEST_FILE, "rb");
+        while (f && rd < SD_TEST_BYTES && fread(buf, 1, SD_TEST_CHUNK, f) == SD_TEST_CHUNK) {
+            ok = ok && buf[SD_TEST_CHUNK - 1] == (uint8_t)((SD_TEST_CHUNK - 1) * 31 + 7);
+            rd += SD_TEST_CHUNK;
+        }
+        if (f) {
+            fclose(f);
+        }
+    }
+    const int64_t t2 = esp_timer_get_time();
+    remove(SD_TEST_FILE);
+    free(buf);
+    if (!ok || rd != SD_TEST_BYTES) {
+        post_check(it, POST_WARN, "Speed", "test failed (%u KB written, %u KB read)", (unsigned)(done >> 10),
+                   (unsigned)(rd >> 10));
+        return;
+    }
+    const float w = SD_TEST_BYTES / 1048576.0f / ((t1 - t0) / 1e6f), r = SD_TEST_BYTES / 1048576.0f / ((t2 - t1) / 1e6f);
+    post_check(it, POST_OK, "Speed", "write %.1f MB/s, read %.1f MB/s (4 MB)", w, r);
+    ESP_LOGI(TAG, "microSD speed: write %.1f MB/s, read %.1f MB/s", w, r);
+    sd_show(it);
+}
+
+/* [Mount] / [Unmount]: one button, toggles */
+static void act_sd_mount(int it)
+{
+    esp_err_t e = storage_sd_mounted() ? storage_sd_unmount() : storage_sd_mount(NULL);
+    if (e != ESP_OK) {
+        post_fact_live(it, "State", "%s failed: %s", storage_sd_mounted() ? "unmount" : "mount", esp_err_to_name(e));
+        return;
+    }
+    if (storage_sd_mounted()) {
+        post_set(it, POST_OK, "mounted at " CONFIG_STORAGE_SD_BASE_PATH);
+    } else {
+        post_set(it, POST_NOT_FITTED, "unmounted - safe to remove the card");
+    }
+    sd_show(it);
+}
+
+/* live hook (item on screen): notice a removed card */
+static void sd_live(int it)
+{
+    if (storage_sd_mounted() && storage_sd_check() == ESP_ERR_NOT_FOUND) {
+        post_set(it, POST_NOT_FITTED, "card removed");
+        sd_show(it);
+    }
+}
+
 void probe_sdcard(void *arg)
 {
     (void)arg;
     int64_t t0 = esp_timer_get_time();
-    if (!probe_sdmmc_lock(1000)) {
-        post_add(G, "microSD", POST_SKIPPED, ms_since(t0), "SDMMC host busy (C6 probe stuck?)");
-        return;
-    }
-
-    sd_pwr_ctrl_handle_t pwr = NULL;
-    sd_pwr_ctrl_ldo_config_t ldo = { .ldo_chan_id = TAB5_SD_PWR_LDO_CHAN };
-    esp_err_t e = sd_pwr_ctrl_new_on_chip_ldo(&ldo, &pwr);
-    if (e != ESP_OK) {
-        post_add(G, "microSD", POST_WARN, ms_since(t0), "LDO%d power: %s", TAB5_SD_PWR_LDO_CHAN, esp_err_to_name(e));
-        probe_sdmmc_unlock();
-        return;
-    }
-
-    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-    host.slot = SDMMC_HOST_SLOT_0;
-    host.max_freq_khz = SDMMC_FREQ_DEFAULT;
-    host.pwr_ctrl_handle = pwr;
-
-    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
-    slot.clk = TAB5_SD_CLK;
-    slot.cmd = TAB5_SD_CMD;
-    slot.d0 = TAB5_SD_D0;
-    slot.d1 = TAB5_SD_D1;
-    slot.d2 = TAB5_SD_D2;
-    slot.d3 = TAB5_SD_D3;
-    slot.d4 = slot.d5 = slot.d6 = slot.d7 = GPIO_NUM_NC;
-    slot.width = 4;
-    slot.flags = SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
-
-    e = sdmmc_host_init();
-    if (e == ESP_OK || e == ESP_ERR_INVALID_STATE) {
-        e = sdmmc_host_init_slot(SDMMC_HOST_SLOT_0, &slot);
-    }
-    if (e != ESP_OK) {
-        post_add(G, "microSD", POST_WARN, ms_since(t0), "host/slot init: %s", esp_err_to_name(e));
+    s_sd_it = post_item(G, "microSD");
+    post_fact(s_sd_it, "Pins", "D0-3 39-42, CLK 43, CMD 44, no card-detect pin");
+    post_fact(s_sd_it, "IO power", "LDO_VO4");
+    post_action_add(s_sd_it, "Speed test", act_sd_speed);
+    post_action_add(s_sd_it, "Mount", act_sd_mount);
+    post_set_live(s_sd_it, sd_live);
+    esp_err_t e = storage_sd_mount(NULL);
+    sd_show(s_sd_it);
+    if (e == ESP_OK) {
+        storage_sd_info_t i;
+        storage_sd_info(&i);
+        post_add(G, "microSD", POST_OK, ms_since(t0), "PRESENT %s %llu MB, %llu MB free", i.name,
+                 (unsigned long long)(i.capacity_bytes >> 20), (unsigned long long)(i.free_bytes >> 20));
+    } else if (e == ESP_FAIL) {
+        post_add(G, "microSD", POST_WARN, ms_since(t0), "card found, no FAT volume (format it on a PC)");
     } else {
-        sdmmc_card_t card = {0};
-        e = sdmmc_card_init(&host, &card);
-        if (e == ESP_OK) {
-            uint64_t mb = ((uint64_t)card.csd.capacity * card.csd.sector_size) >> 20;
-            int it = post_item(G, "microSD");
-            post_fact(it, "Card", "'%s' rev %d.%d", card.cid.name, card.cid.revision >> 4, card.cid.revision & 0xF);
-            post_fact(it, "Capacity", "%llu MB (%s)", (unsigned long long)mb,
-                      card.ocr & (1 << 30) ? "SDHC/SDXC" : "SDSC");
-            post_fact(it, "Manufacturer", "ID 0x%02X, OEM 0x%04X", card.cid.mfg_id, card.cid.oem_id);
-            post_fact(it, "Made", "%d-%02d", 2000 + card.cid.date / 12, card.cid.date % 12 + 1);
-            post_fact(it, "Serial", "%08X", (unsigned)card.cid.serial);
-            post_fact(it, "Bus", "SDMMC slot 0, %d-bit @ %d kHz", card.log_bus_width ? 1 << card.log_bus_width : 1,
-                      (int)card.max_freq_khz);
-            post_fact(it, "Pins", "D0-3 39-42, CLK 43, CMD 44");
-            post_fact(it, "IO power", "LDO_VO4");
-            post_add(G, "microSD", POST_OK, ms_since(t0), "PRESENT %s %llu MB @%d kHz", card.cid.name,
-                     (unsigned long long)mb, (int)card.max_freq_khz);
-        } else {
-            post_add(G, "microSD", POST_NOT_FITTED, ms_since(t0), "no card (%s)", esp_err_to_name(e));
-        }
-        sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_0);
+        post_add(G, "microSD", POST_NOT_FITTED, ms_since(t0), "no card (%s)", esp_err_to_name(e));
     }
-#if !CONFIG_ESP_HOSTED_ENABLED
-    sdmmc_host_deinit();          /* with Wi-Fi, slot 1 (C6) stays in use: free only slot 0 */
-#endif
-    sd_pwr_ctrl_del_on_chip_ldo(pwr);
-    probe_sdmmc_unlock();
 }
 
 /* ---- Tab5 Keyboard: driver in components/kbd, this only reports it ------ */

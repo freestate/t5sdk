@@ -246,12 +246,23 @@ dependencies:
     source:
       type: idf
     version: 5.5.6
+  joltwallet/littlefs:
+    component_hash: 98b5f96bcfbbfad65630fc3c47374e1b0da438c85432f76c7f4676010247576b
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.23.4
 direct_dependencies:
 - espressif/esp_codec_dev
 - espressif/esp_hosted
 - espressif/esp_video
 - espressif/esp_wifi_remote
 - idf
-manifest_hash: dbd076b764be89d4a59082a4160e0de4edcef22caf0224250073e8f5b67a5a90
+- joltwallet/littlefs
+manifest_hash: 73bf5be090aa5ca6b9643824021dfe06397134de799ad183d045933f69777b04
 target: esp32p4
 version: 2.0.0
