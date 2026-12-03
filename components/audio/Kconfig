@@ -1,11 +1,11 @@
-menu "Tab5 POST: audio"
+menu "Tab5 audio"
 
     choice AUDIO_BACKEND
         prompt "Audio codec backend (ES8388 playback, ES7210 capture)"
         default AUDIO_BACKEND_CODEC_DEV
         help
             The rest of t5sdk only uses audio.h, so a backend can be replaced
-            without touching probes or UI.
+            without changing the callers.
 
         config AUDIO_BACKEND_CODEC_DEV
             bool "Espressif esp_codec_dev (managed component, as in the Tab5 BSP)"

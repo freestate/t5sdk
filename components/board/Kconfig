@@ -1,4 +1,4 @@
-menu "Tab5 POST: board"
+menu "Tab5 board"
 
     config TAB5_I2C_FREQ_HZ
         int "Internal I2C bus clock (Hz)"

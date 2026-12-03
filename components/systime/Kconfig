@@ -1,4 +1,4 @@
-menu "System time"
+menu "Tab5 system time"
 
     config SYSTIME_TZ
         string "Local time zone (POSIX TZ string)"

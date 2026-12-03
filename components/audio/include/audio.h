@@ -7,7 +7,7 @@
  * I2S TX -> ES8388 DAC -> NS4150B speaker amp / headphone jack.
  * Mono, 16-bit, CONFIG_AUDIO_SAMPLE_RATE.
  *
- * Backend chosen in menuconfig (Tab5 POST: audio). Callers only use this header.
+ * Backend chosen in menuconfig (Tab5 audio). Callers only use this header.
  */
 #pragma once
 

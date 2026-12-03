@@ -157,7 +157,7 @@ esp_err_t camera_init(void)
     if (s_pid == 0xEB52) {
         strlcpy(s_sensor, "SC202CS", sizeof(s_sensor));   /* VIDIOC_QUERYCAP only names the bus */
     }
-    /* never block forever on a frame: matches POST's "no stall" rule */
+    /* never block forever on a frame: SDK rule: nothing may stall */
     struct timeval to = { .tv_sec = 1, .tv_usec = 0 };
     if (ioctl(s_fd, VIDIOC_S_DQBUF_TIMEOUT, &to) == 0) {
         s_dq_timeout_ms = 1000;

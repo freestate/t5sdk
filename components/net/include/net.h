@@ -5,7 +5,7 @@
 /*
  * Wi-Fi for the Tab5: the ESP32-P4 has no radio; esp_wifi_remote + esp_hosted
  * forward the standard esp_wifi API over SDIO to the ESP32-C6.
- * All calls are bounded by timeouts (POST rule: nothing may stall).
+ * All calls are bounded by timeouts (SDK rule: nothing may stall).
  */
 #pragma once
 

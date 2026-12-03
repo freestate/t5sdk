@@ -7,7 +7,7 @@
  * M5Stack calls it SC2356) on MIPI-CSI, processed by the ESP32-P4 ISP into
  * RGB565 frames. CAM_RST is 0x43 E1.P6.
  *
- * Backend chosen in menuconfig (Tab5 POST: camera). Callers only use this header.
+ * Backend chosen in menuconfig (Tab5 camera). Callers only use this header.
  */
 #pragma once
 

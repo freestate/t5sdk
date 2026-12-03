@@ -1,4 +1,4 @@
-menu "Tab5 POST: IMU / autorotate"
+menu "Tab5 IMU / autorotate"
 
     config IMU_AUTOROTATE
         bool "Autorotate the status screen from the BMI270 accelerometer"

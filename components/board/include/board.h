@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  */
 /*
- * Board support layer for the M5Stack Tab5 POST firmware.
+ * Board support layer of the t5sdk for the M5Stack Tab5.
  *
  * All functions are bounded in time: every I2C access uses
  * CONFIG_TAB5_I2C_XFER_TIMEOUT_MS, and no function waits on hardware

@@ -1,11 +1,11 @@
-menu "Tab5 POST: camera"
+menu "Tab5 camera"
 
     choice CAMERA_BACKEND
         prompt "Camera backend (SC202CS on MIPI-CSI)"
         default CAMERA_BACKEND_ESP_VIDEO
         help
             The rest of t5sdk only uses camera.h, so a backend can be replaced
-            without touching probes or UI.
+            without changing the callers.
 
         config CAMERA_BACKEND_ESP_VIDEO
             bool "Espressif esp_video + esp_cam_sensor (managed components)"

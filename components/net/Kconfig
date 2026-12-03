@@ -1,4 +1,4 @@
-menu "Tab5 POST: network"
+menu "Tab5 network"
 
     config NET_CONNECT_TIMEOUT_MS
         int "Auto-connect attempt timeout (ms)"
