@@ -1,0 +1,10 @@
+menu "System time"
+
+    config SYSTIME_TZ
+        string "Local time zone (POSIX TZ string)"
+        default "CET-1CEST,M3.5.0,M10.5.0/3"
+        help
+            The RTC always stores UTC; this only affects local-time display.
+            Default: Europe/Berlin.
+
+endmenu

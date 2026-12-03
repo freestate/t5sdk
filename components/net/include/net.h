@@ -44,6 +44,27 @@ esp_err_t net_connect_saved(uint32_t timeout_ms);
 esp_err_t net_forget(void);
 bool net_has_saved(char *ssid_out, size_t len);
 void net_get_status(net_status_t *st);
+/* ---- background service --------------------------------------------------
+ * net_service_start(): one task brings up the link to the C6 (net_init),
+ * connects with the stored credentials and reconnects after a drop with
+ * back-off (2 s .. CONFIG_NET_RETRY_MAX_MS). Manual net_scan / net_connect
+ * calls take precedence. Events go to the callback, called from that task. */
+typedef enum {
+    NET_IDLE = 0, NET_STARTING, NET_LINK_FAILED, NET_NO_CREDENTIALS, NET_CONNECTING, NET_CONNECTED, NET_RETRY_WAIT,
+} net_state_t;
+
+typedef enum {
+    NET_EV_LINK_UP, NET_EV_LINK_FAIL, NET_EV_NO_CREDENTIALS, NET_EV_CONNECTED, NET_EV_DISCONNECTED,
+    NET_EV_CONNECT_FAILED,
+} net_event_t;
+
+typedef void (*net_event_cb_t)(net_event_t ev, esp_err_t err);
+
+esp_err_t net_service_start(void);
+void net_set_callback(net_event_cb_t cb);
+net_state_t net_state(void);
+const char *net_state_str(net_state_t st);
+
 /** SNTP (pool.ntp.org): set the system clock. Requires a connection. */
 esp_err_t net_sntp_sync(uint32_t timeout_ms);
 

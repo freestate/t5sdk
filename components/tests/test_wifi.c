@@ -1,24 +1,26 @@
 /*
  * ESP32-C6 > Wi-Fi
- * Boot: bring up Wi-Fi STA over the C6 (esp_hosted), read the C6 firmware
- * version, one scan for the log/facts, auto-connect to stored credentials.
+ * Boot: only starts the net service (link to the C6, auto-connect, reconnect)
+ * and returns at once; the service reports through on_net(), which also runs
+ * the NTP sync (systime) after every new connection.
+ * Buttons: [Connect] scan -> choose -> password -> connect (stored), [Forget].
  */
 #include <stdio.h>
+#include <string.h>
 #include "tests.h"
 #include "post_report.h"
 #include "net.h"
+#include "systime.h"
+#include "ui_status.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "sdkconfig.h"
-#include <sys/time.h>
-#include <time.h>
-#include "board.h"
-#include "ui_status.h"
-#include <string.h>
 
 static const char *TAG = "test.wifi";
 static const char *G = "ESP32-C6";
 static const char *N = "Wi-Fi";
+
+static int s_it = -1;
+static int64_t s_t0;
 
 static void show_status(int it)
 {
@@ -29,24 +31,65 @@ static void show_status(int it)
         post_fact_live(it, "IP address", "%s", st.ip);
         post_fact_live(it, "Signal", "%d dBm, channel %u", st.rssi, st.channel);
     } else {
-        post_fact_live(it, "Connection", "not connected");
+        post_fact_live(it, "Connection", "%s", net_state_str(net_state()));
     }
 }
 
+/* NTP -> system clock -> RTC; result on the Wi-Fi and the RTC item */
 static void sync_time(int it)
 {
-    if (net_sntp_sync(8000) != ESP_OK) {
-        post_fact_live(it, "NTP", "sync failed");
+    esp_err_t e = systime_sync_ntp(8000);
+    char buf[40];
+    systime_format_local(buf, sizeof(buf));
+    int rtc = post_find("Board", "RTC");
+    if (e != ESP_OK) {
+        post_check(it, POST_WARN, "NTP", "sync failed (%s)", esp_err_to_name(e));
         return;
     }
-    time_t now = time(NULL);
-    struct tm utc, loc;
-    gmtime_r(&now, &utc);
-    localtime_r(&now, &loc);
-    board_rtc_set_utc(&utc);
-    char buf[32];
-    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S %Z", &loc);
-    post_fact_live(it, "NTP", "%s", buf);
+    post_check(it, POST_OK, "NTP", "%s", buf);
+    if (rtc >= 0) {
+        post_check(rtc, POST_OK, "Time valid", "yes, set from NTP");
+        post_check(rtc, POST_OK, "VLF flag", "cleared");
+        post_set(rtc, POST_OK, "RX8130CE, set from NTP %s", buf);
+    }
+}
+
+/* net service events (net_svc task) */
+static void on_net(net_event_t ev, esp_err_t err)
+{
+    const int it = s_it;
+    net_status_t st;
+    switch (ev) {
+    case NET_EV_LINK_UP:
+        post_check(it, POST_OK, "Link to C6", "SDIO transport + RPC up");
+        post_fact(it, "C6 firmware", "%s", net_c6_firmware());
+        post_duration(it, (uint32_t)((esp_timer_get_time() - s_t0) / 1000));
+        break;
+    case NET_EV_LINK_FAIL:
+        post_check(it, POST_FAIL, "Link to C6", "%s", esp_err_to_name(err));
+        post_summary(it, "no link to the ESP32-C6");
+        break;
+    case NET_EV_NO_CREDENTIALS:
+        post_fact(it, "Connection", "no network stored - tap Connect");
+        post_summary(it, "C6 fw %s, no network stored", net_c6_firmware());
+        break;
+    case NET_EV_CONNECTED:
+        net_get_status(&st);
+        post_check(it, POST_OK, "Connection", "%.24s", st.ssid);
+        post_fact(it, "IP address", "%s", st.ip);
+        post_fact(it, "Signal", "%d dBm, channel %u", st.rssi, st.channel);
+        post_summary(it, "connected: %.24s, %s", st.ssid, st.ip);
+        sync_time(it);
+        break;
+    case NET_EV_DISCONNECTED:
+        post_fact(it, "Connection", "lost - reconnecting");
+        post_summary(it, "disconnected, reconnecting");
+        break;
+    case NET_EV_CONNECT_FAILED:
+        post_fact(it, "Connection", "failed (%s), retrying", esp_err_to_name(err));
+        post_summary(it, "auto-connect failed, retrying");
+        break;
+    }
 }
 
 /* [Connect]: scan -> pick a network -> password (on-screen / Tab5 keyboard) -> connect */
@@ -58,7 +101,7 @@ static void act_connect(int it)
     post_fact_live(it, "State", "scanning...");
     int n = net_scan(aps, 24, 8000);
     if (n <= 0) {
-        post_fact_live(it, "State", n == 0 ? "no networks found" : "scan failed");
+        post_fact_live(it, "State", n == 0 ? "no networks found" : "scan failed (link down / busy)");
         return;
     }
     for (int i = 0; i < n; i++) {
@@ -93,8 +136,7 @@ static void act_connect(int it)
         return;
     }
     post_fact_live(it, "State", "connected, saved for auto-connect");
-    show_status(it);
-    sync_time(it);
+    show_status(it);              /* NTP follows via the service's CONNECTED event */
 }
 
 static void act_forget(int it)
@@ -107,78 +149,16 @@ static void act_forget(int it)
 void test_wifi_init(void *arg)
 {
     (void)arg;
-    int64_t t0 = esp_timer_get_time();
-    int it = post_item(G, N);
-    post_fact(it, "Driver", "esp_wifi_remote + esp_hosted 2.13 (SDIO)");
-    esp_err_t e = net_init(8000);
-    post_check(it, e == ESP_OK ? POST_OK : POST_FAIL, "Link to C6", "%s",
-               e == ESP_OK ? "SDIO transport + RPC up" : esp_err_to_name(e));
-    if (e != ESP_OK) {
-        post_add(G, N, POST_FAIL, (uint32_t)((esp_timer_get_time() - t0) / 1000), "no link to the ESP32-C6");
-        return;
-    }
-    post_fact(it, "C6 firmware", "%s", net_c6_firmware());
-
-    static net_ap_t aps[20];
-    int n = net_scan(aps, 20, 6000);
-    post_check(it, n >= 0 ? POST_OK : POST_WARN, "Scan", n >= 0 ? "%d networks" : "failed", n);
-    for (int i = 0; i < n && i < 5; i++) {
-        ESP_LOGI(TAG, "  %-32s %4d dBm ch %2u %s", aps[i].ssid, aps[i].rssi, aps[i].channel,
-                 aps[i].secured ? "secured" : "open");
-    }
-    if (n > 0) {
-        post_fact(it, "Strongest", "%.24s %d dBm", aps[0].ssid, aps[0].rssi);
-    }
-    /* auto-connect: stored network first, then the (local, gitignored) test credentials */
-    esp_err_t c = net_connect_saved(10000);
-    if (c == ESP_ERR_NOT_FOUND && CONFIG_NET_TEST_SSID[0]) {
-        ESP_LOGI(TAG, "no stored network, using test credentials from sdkconfig");
-        c = net_connect(CONFIG_NET_TEST_SSID, CONFIG_NET_TEST_PASS, 10000);
-    }
-    net_status_t st;
-    net_get_status(&st);
-    if (c == ESP_ERR_NOT_FOUND) {
-        post_fact(it, "Connection", "no network stored - tap Connect");
-    } else if (st.connected) {
-        post_check(it, POST_OK, "Connection", "%.24s", st.ssid);
-        post_fact(it, "IP address", "%s", st.ip);
-        post_fact(it, "Signal", "%d dBm, channel %u", st.rssi, st.channel);
-    } else {
-        post_check(it, POST_WARN, "Connection", "failed (%s)", esp_err_to_name(c));
-    }
-    /* NTP -> system clock -> RX8130CE (UTC) */
-    if (st.connected) {
-        esp_err_t ne = net_sntp_sync(8000);
-        int rtc = post_find("Board", "RTC");
-        if (ne == ESP_OK) {
-            time_t now = time(NULL);
-            struct tm utc, loc;
-            gmtime_r(&now, &utc);
-            localtime_r(&now, &loc);
-            esp_err_t re = board_rtc_set_utc(&utc);
-            char buf[32];
-            strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S %Z", &loc);
-            post_check(it, POST_OK, "NTP", "%s", buf);
-            if (rtc >= 0) {
-                post_check(rtc, re == ESP_OK ? POST_OK : POST_FAIL, "Time valid", "%s",
-                           re == ESP_OK ? "yes, set from NTP" : "RTC write failed");
-                post_check(rtc, POST_OK, "VLF flag", "cleared");
-                post_set(rtc, re == ESP_OK ? POST_OK : POST_FAIL, "RX8130CE, set from NTP %s", buf);
-            }
-        } else {
-            post_check(it, POST_WARN, "NTP", "sync failed (%s)", esp_err_to_name(ne));
-        }
-    }
-
-    post_fact(it, "State", "-");
-    post_action_add(it, "Connect", act_connect);
-    post_action_add(it, "Forget", act_forget);
-
-    char sum[72];
-    if (st.connected) {
-        snprintf(sum, sizeof(sum), "connected: %.24s, %s", st.ssid, st.ip);
-    } else {
-        snprintf(sum, sizeof(sum), "C6 fw %s, %d networks", net_c6_firmware(), n);
-    }
-    post_add(G, N, n >= 0 ? POST_OK : POST_WARN, (uint32_t)((esp_timer_get_time() - t0) / 1000), "%s", sum);
+    s_t0 = esp_timer_get_time();
+    s_it = post_item(G, N);
+    post_fact(s_it, "Driver", "esp_wifi_remote + esp_hosted 2.13 (SDIO)");
+    post_fact(s_it, "Service", "background: auto-connect, reconnect");
+    post_fact(s_it, "Connection", "starting");
+    post_fact(s_it, "State", "-");
+    post_action_add(s_it, "Connect", act_connect);
+    post_action_add(s_it, "Forget", act_forget);
+    net_set_callback(on_net);
+    esp_err_t e = net_service_start();
+    post_add(G, N, e == ESP_OK ? POST_OK : POST_FAIL, 0, e == ESP_OK ? "starting link to the C6" : "service start failed");
+    ESP_LOGI(TAG, "net service %s", e == ESP_OK ? "started" : "FAILED");
 }

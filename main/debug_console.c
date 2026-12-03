@@ -6,6 +6,7 @@
  *   act <item> <k>   start action k of item (instant actions run at once)
  *   tap <x> <y>      press + release at native panel coordinates
  *   cancel           ask the running action to stop
+ *   netdrop          force a Wi-Fi disconnect (tests auto-reconnect)
  *   restart          esp_restart()
  */
 #include <stdio.h>
@@ -19,6 +20,7 @@
 #include "ui_status.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_wifi.h"
 #include "hal/usb_serial_jtag_ll.h"
 
 static const char *TAG = "console";
@@ -63,6 +65,8 @@ static void run(char *cmd)
         s_tap_y = atoi(argv[2]);
         ui_status_touch(true, s_tap_x, s_tap_y);
         ESP_LOGI(TAG, "tap %d,%d", s_tap_x, s_tap_y);
+    } else if (!strcmp(argv[0], "netdrop")) {
+        ESP_LOGW(TAG, "forcing a Wi-Fi disconnect: %s", esp_err_to_name(esp_wifi_disconnect()));
     } else if (!strcmp(argv[0], "cancel")) {
         post_action_cancel();
         ESP_LOGI(TAG, "cancel requested");
@@ -70,7 +74,7 @@ static void run(char *cmd)
         ESP_LOGW(TAG, "restart requested");
         esp_restart();
     } else {
-        ESP_LOGW(TAG, "commands: items | act <item> <k> | cancel | tap <x> <y> | restart");
+        ESP_LOGW(TAG, "commands: items | act <item> <k> | cancel | netdrop | tap <x> <y> | restart");
     }
 }
 

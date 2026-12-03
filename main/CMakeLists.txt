@@ -1,3 +1,3 @@
 idf_component_register(SRCS "main.c" "debug_console.c"
                        INCLUDE_DIRS "."
-                       REQUIRES board probes ui_status imu touch tests esp_app_format esp_timer nvs_flash hal)
+                       REQUIRES board probes ui_status imu touch tests esp_app_format esp_timer nvs_flash hal systime esp_wifi)
