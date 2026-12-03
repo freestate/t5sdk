@@ -44,6 +44,17 @@ static inline void map(int x, int y, int *px, int *py)
 #endif
 }
 
+void gfx_from_native(int px, int py, int *x, int *y)
+{
+#if CONFIG_UI_ROTATE_180
+    if (s_rot == GFX_ROT_LANDSCAPE) { *y = px; *x = s_ph - 1 - py; }
+    else                            { *x = s_pw - 1 - px; *y = s_ph - 1 - py; }
+#else
+    if (s_rot == GFX_ROT_LANDSCAPE) { *y = s_pw - 1 - px; *x = py; }
+    else                            { *x = px; *y = py; }
+#endif
+}
+
 void gfx_fill_rect(int x, int y, int w, int h, uint16_t c)
 {
     if (!s_fb) {

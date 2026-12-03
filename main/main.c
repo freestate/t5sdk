@@ -18,6 +18,7 @@
 #include "post_report.h"
 #include "ui_status.h"
 #include "imu.h"
+#include "touch.h"
 #include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_app_desc.h"
@@ -71,6 +72,16 @@ static void display_bringup(void *arg)
         post_add("Display", "ST7121 DSI", POST_OK, ms_since(t0), "720x1280 2-lane %d Mbps, BL G22",
                  CONFIG_UI_LANE_BITRATE_MBPS);
     }
+
+    t0 = esp_timer_get_time();
+    e = touch_init();
+    if (e == ESP_OK) {
+        uint16_t mx, my;
+        touch_get_resolution(&mx, &my);
+        post_add("Display", "Touch input", POST_OK, ms_since(t0), "ST712x @0x55, %ux%u", mx, my);
+    } else {
+        post_add("Display", "Touch input", POST_FAIL, ms_since(t0), "%s", esp_err_to_name(e));
+    }
 }
 
 void app_main(void)
@@ -112,12 +123,21 @@ void app_main(void)
 
     ui_status_render();
 
-    /* main loop: 10 Hz orientation, 1 Hz keyboard hot-plug + footer */
+    /* main loop: 50 Hz touch, 10 Hz orientation, 1 Hz keyboard hot-plug + footer */
     uint32_t gen = post_generation();
+    bool was_pressed = false;
     for (int tick = 1;; tick++) {
-        vTaskDelay(pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(20));
+
+        touch_point_t tp;
+        if (touch_ready() && touch_read(&tp) == ESP_OK) {
+            if (tp.pressed || was_pressed) {
+                ui_status_touch(tp.pressed, tp.x, tp.y);
+            }
+            was_pressed = tp.pressed;
+        }
 #if CONFIG_IMU_AUTOROTATE
-        if (imu_ready()) {
+        if (tick % 5 == 0 && imu_ready()) {
             bool changed;
             imu_orient_t o = imu_orientation_update(&changed);
             if (changed) {
@@ -125,7 +145,7 @@ void app_main(void)
             }
         }
 #endif
-        if (tick % 10) {
+        if (tick % 50) {
             continue;
         }
         probe_keyboard_poll();                 /* hot-plug: keyboard */

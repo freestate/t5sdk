@@ -23,6 +23,9 @@ gfx_rot_t gfx_rotation(void);
 int gfx_w(void);
 int gfx_h(void);
 
+/* Native panel coordinate (e.g. from touch) -> logical coordinate for the current rotation. */
+void gfx_from_native(int px, int py, int *x, int *y);
+
 void gfx_fill_rect(int x, int y, int w, int h, uint16_t c);
 /* Draw text with the 5x7 font scaled by `s` (advance 6*s px). Returns end x. */
 int gfx_text(int x, int y, int s, uint16_t fg, const char *str);

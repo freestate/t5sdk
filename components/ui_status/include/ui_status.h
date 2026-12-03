@@ -21,6 +21,8 @@ esp_err_t ui_display_init(void);
 void ui_status_render(void);
 /** Switch between landscape and portrait (landscape rotated 90 deg CW); re-renders on change. */
 void ui_status_set_portrait(bool portrait);
+/** Feed a touch sample (native panel coordinates). Tap a tile to open it, BACK to return. */
+void ui_status_touch(bool pressed, int native_x, int native_y);
 /** Refresh the footer (uptime + tallies). Call ~1 Hz. */
 void ui_status_tick(void);
 
