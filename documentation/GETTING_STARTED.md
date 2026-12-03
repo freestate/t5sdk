@@ -53,8 +53,8 @@ a text field:
 - tap the text field — an on-screen keyboard opens (the Tab5 Keyboard accessory types directly);
 - turn the Tab5 — the UI rotates between landscape and portrait.
 
-The monitor shows the boot log, including `board up: display 1, touch 1, imu 1, keyboard …`
-from `tab5_init()`.
+The monitor shows the boot log: `tab5_init()` logs one line per bring-up step (`[1] … [6]`) and
+ends with `board up in … ms: display 1, touch 1, imu 1, keyboard …`.
 
 ## 5. Your own app
 

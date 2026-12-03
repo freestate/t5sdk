@@ -75,13 +75,14 @@ Not started by `tab5_init()`, on purpose:
 Fatal errors (I2C bus, expanders, display) are returned from `tab5_init()`; the app decides.
 
 `tab5_init()` logs one line per step, numbered as in the table, with its result and duration,
-then the total:
+then the total (measured on a Tab5; a failing fatal step logs `E tab5: [n] …: FAILED <error>`,
+an optional one `W tab5: [n] …: <error>, continuing`):
 
 ```
-I tab5: [3] IO expanders + safe state: ok (14 ms)
-E tab5: [5] display: FAILED ESP_ERR_TIMEOUT (1003 ms)
-W tab5: [6] IMU: ESP_ERR_NOT_FOUND (2 ms), continuing
-I tab5: board up in 412 ms: display 1, touch 1, imu 1, keyboard 1
+I tab5: [3] IO expanders + safe state: ok (50 ms)
+I tab5: [5] display: ok (1258 ms)
+I tab5: [6] IMU: ok (298 ms)
+I tab5: board up in 1989 ms: display 1, touch 1, imu 1, keyboard 1
 ```
 
 Step 3 also logs the expander registers before and after the safe state, and names every
