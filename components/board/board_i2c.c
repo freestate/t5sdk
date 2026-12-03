@@ -23,6 +23,7 @@ bool board_i2c_was_recovered(void)
     return s_recovered;
 }
 static SemaphoreHandle_t s_dev_lock;
+static SemaphoreHandle_t s_xfer;         /* serialises transactions and recoveries (see below) */
 static uint16_t s_err[128];              /* failed transactions per 7-bit address */
 static uint32_t s_recoveries;
 static int64_t s_last_recover_us;
@@ -89,6 +90,10 @@ esp_err_t board_i2c_init(void)
     if (!s_dev_lock) {
         s_dev_lock = xSemaphoreCreateMutex();
         ESP_RETURN_ON_FALSE(s_dev_lock, ESP_ERR_NO_MEM, TAG, "no mem");
+    }
+    if (!s_xfer) {
+        s_xfer = xSemaphoreCreateMutex();
+        ESP_RETURN_ON_FALSE(s_xfer, ESP_ERR_NO_MEM, TAG, "no mem");
     }
 
     if (!board_i2c_bus_recover(TAB5_I2C_SDA, TAB5_I2C_SCL)) {
@@ -160,9 +165,30 @@ uint32_t board_i2c_recoveries(void)
     return s_recoveries;
 }
 
-esp_err_t board_i2c_recover_now(void)
+/*
+ * Every board_i2c transaction and every recovery runs under s_xfer:
+ * i2c_master_bus_reset() takes no driver lock, and resetting the controller
+ * while another task's transfer is in flight corrupts the driver's ISR state
+ * (seen on hardware: store fault in i2c_isr_receive_handler). Users that
+ * bypass board_i2c (esp_codec_dev, esp_video SCCB) are not covered; they
+ * only talk during test actions, and a recovery needs a failing bus anyway.
+ */
+#define XFER_BEGIN()                                                                           \
+    do {                                                                                       \
+        ESP_RETURN_ON_FALSE(s_bus && s_xfer, ESP_ERR_INVALID_STATE, TAG, "bus not initialised"); \
+        if (xSemaphoreTake(s_xfer, pdMS_TO_TICKS(I2C_TIMEOUT_MS * 4)) != pdTRUE) {             \
+            return ESP_ERR_TIMEOUT;                                                            \
+        }                                                                                      \
+    } while (0)
+#define XFER_END(expr)                                                                         \
+    do {                                                                                       \
+        esp_err_t _e = (expr);                                                                 \
+        xSemaphoreGive(s_xfer);                                                                \
+        return _e;                                                                             \
+    } while (0)
+
+static esp_err_t recover_locked(void)
 {
-    ESP_RETURN_ON_FALSE(s_bus, ESP_ERR_INVALID_STATE, TAG, "bus not initialised");
     esp_err_t e = i2c_master_bus_reset(s_bus);   /* 9 SCL clocks + STOP + controller FSM reset */
     s_recoveries++;
     s_last_recover_us = esp_timer_get_time();
@@ -171,10 +197,16 @@ esp_err_t board_i2c_recover_now(void)
     return e;
 }
 
+esp_err_t board_i2c_recover_now(void)
+{
+    XFER_BEGIN();
+    XFER_END(recover_locked());
+}
+
 /*
- * Book-keeping for every register transaction. A NACK (device absent / busy)
- * is only counted; a timeout, or any failure while a line is held low, means
- * the bus itself is stuck -> rate-limited recovery.
+ * Book-keeping for every register transaction (called with s_xfer held). A
+ * NACK (device absent / busy) is only counted; a timeout, or any failure while
+ * a line is held low, means the bus itself is stuck -> rate-limited recovery.
  */
 static esp_err_t track(uint8_t addr, esp_err_t e)
 {
@@ -189,7 +221,7 @@ static esp_err_t track(uint8_t addr, esp_err_t e)
         int64_t now = esp_timer_get_time();
         if (now - s_last_recover_us >= (int64_t)CONFIG_TAB5_I2C_RECOVER_MIN_MS * 1000) {
             ESP_LOGW(TAG, "0x%02X: %s%s -> recovering bus", addr, esp_err_to_name(e), stuck ? ", line held low" : "");
-            board_i2c_recover_now();
+            recover_locked();
         }
     }
     return e;
@@ -197,16 +229,17 @@ static esp_err_t track(uint8_t addr, esp_err_t e)
 
 esp_err_t board_i2c_probe(uint8_t addr)
 {
-    ESP_RETURN_ON_FALSE(s_bus, ESP_ERR_INVALID_STATE, TAG, "bus not initialised");
+    XFER_BEGIN();
     esp_err_t e = i2c_master_probe(s_bus, addr, I2C_TIMEOUT_MS);
-    return e == ESP_ERR_TIMEOUT ? track(addr, e) : e;     /* "no ACK" is a normal probe result */
+    XFER_END(e == ESP_ERR_TIMEOUT ? track(addr, e) : e);     /* "no ACK" is a normal probe result */
 }
 
 esp_err_t board_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *buf, size_t len)
 {
     i2c_master_dev_handle_t dev;
     ESP_RETURN_ON_ERROR(get_dev(addr, &dev), TAG, "dev 0x%02x", addr);
-    return track(addr, i2c_master_transmit_receive(dev, &reg, 1, buf, len, I2C_TIMEOUT_MS));
+    XFER_BEGIN();
+    XFER_END(track(addr, i2c_master_transmit_receive(dev, &reg, 1, buf, len, I2C_TIMEOUT_MS)));
 }
 
 esp_err_t board_i2c_read_reg16(uint8_t addr, uint16_t reg, uint8_t *buf, size_t len)
@@ -214,7 +247,8 @@ esp_err_t board_i2c_read_reg16(uint8_t addr, uint16_t reg, uint8_t *buf, size_t 
     i2c_master_dev_handle_t dev;
     ESP_RETURN_ON_ERROR(get_dev(addr, &dev), TAG, "dev 0x%02x", addr);
     uint8_t r[2] = { reg >> 8, reg & 0xFF };
-    return track(addr, i2c_master_transmit_receive(dev, r, 2, buf, len, I2C_TIMEOUT_MS));
+    XFER_BEGIN();
+    XFER_END(track(addr, i2c_master_transmit_receive(dev, r, 2, buf, len, I2C_TIMEOUT_MS)));
 }
 
 esp_err_t board_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val)
@@ -222,7 +256,8 @@ esp_err_t board_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val)
     i2c_master_dev_handle_t dev;
     ESP_RETURN_ON_ERROR(get_dev(addr, &dev), TAG, "dev 0x%02x", addr);
     uint8_t b[2] = { reg, val };
-    return track(addr, i2c_master_transmit(dev, b, 2, I2C_TIMEOUT_MS));
+    XFER_BEGIN();
+    XFER_END(track(addr, i2c_master_transmit(dev, b, 2, I2C_TIMEOUT_MS)));
 }
 
 esp_err_t board_i2c_write(uint8_t addr, uint8_t reg, const uint8_t *buf, size_t len)
@@ -233,5 +268,6 @@ esp_err_t board_i2c_write(uint8_t addr, uint8_t reg, const uint8_t *buf, size_t 
     uint8_t b[65];
     b[0] = reg;
     memcpy(&b[1], buf, len);
-    return track(addr, i2c_master_transmit(dev, b, len + 1, I2C_TIMEOUT_MS));
+    XFER_BEGIN();
+    XFER_END(track(addr, i2c_master_transmit(dev, b, len + 1, I2C_TIMEOUT_MS)));
 }

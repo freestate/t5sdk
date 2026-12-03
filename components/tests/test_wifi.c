@@ -38,7 +38,13 @@ static void show_status(int it)
 /* NTP -> system clock -> RTC; result on the Wi-Fi and the RTC item */
 static void sync_time(int it)
 {
-    esp_err_t e = systime_sync_ntp(8000);
+    esp_err_t e = ESP_FAIL;
+    for (int attempt = 1; attempt <= 3 && e != ESP_OK; attempt++) {     /* NTP over UDP: retry */
+        e = systime_sync_ntp(8000);
+        if (e != ESP_OK) {
+            ESP_LOGW(TAG, "NTP attempt %d/3 failed: %s", attempt, esp_err_to_name(e));
+        }
+    }
     char buf[40];
     systime_format_local(buf, sizeof(buf));
     int rtc = post_find("Board", "RTC");
