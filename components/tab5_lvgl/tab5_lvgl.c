@@ -184,10 +184,11 @@ static void keys_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         return;
     }
     const unsigned char c = (unsigned char)buf[pos++];
-    key = c == '\b' || c == 0x7F ? LV_KEY_BACKSPACE
+    key = c == '\b'               ? LV_KEY_BACKSPACE
+        : c == 0x7F               ? LV_KEY_DEL
         : c == '\r' || c == '\n' ? LV_KEY_ENTER
-        : c == 0x1B              ? LV_KEY_ESC
-        : c;
+        : c == 0x1B               ? LV_KEY_ESC
+        : c;                         /* KBD_KEY_UP..LEFT already equal LV_KEY_UP..LEFT */
     data->key = key;
     data->state = LV_INDEV_STATE_PRESSED;
     released = false;

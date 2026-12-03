@@ -40,7 +40,7 @@ if (touch_read(&p) == ESP_OK && p.pressed) {
 
 // Tab5 Keyboard: characters typed since the last call
 char keys[16];
-int n = kbd_read(keys, sizeof(keys));            // '\b' backspace, '\r' enter, 0x1B escape
+int n = kbd_read(keys, sizeof(keys));            // ASCII, or KBD_KEY_BACKSPACE / _DEL / _ESC / _TAB / _UP ...
 bool plugged = kbd_present();                    // hot-plug, updated about once per second
 
 // orientation: call about 10 times per second
@@ -49,5 +49,6 @@ imu_orient_t o = imu_orientation_update(&changed);  // LANDSCAPE or PORTRAIT_CW;
 ```
 
 Touch is single-point and polled; the touch interrupt line is not used yet. The keyboard's
-special-key codes are implemented as above but not all verified on hardware
+special keys Backspace, Del, Esc, Tab and Up are verified on hardware; Enter and the other arrows not
+yet. Ctrl/Alt combinations are dropped
 ([HARDWARE.md](../HARDWARE.md)).

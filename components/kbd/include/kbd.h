@@ -31,7 +31,20 @@ uint32_t kbd_presence_changes(void);
 uint8_t kbd_addr(void);
 /** Current level of INT (G50). */
 int kbd_int_level(void);
-/** Characters typed since the last call (non-blocking). Returns the count; out is NUL-terminated. */
+/* Codes kbd_read() delivers for special keys (values match LVGL's LV_KEY_*). */
+#define KBD_KEY_UP         0x11
+#define KBD_KEY_DOWN       0x12
+#define KBD_KEY_RIGHT      0x13
+#define KBD_KEY_LEFT       0x14
+#define KBD_KEY_BACKSPACE  0x08   /* '\b' */
+#define KBD_KEY_TAB        0x09   /* '\t' */
+#define KBD_KEY_ENTER      0x0D   /* '\r' */
+#define KBD_KEY_ESC        0x1B
+#define KBD_KEY_DEL        0x7F
+
+/** Characters typed since the last call (non-blocking). Returns the count; out is NUL-terminated.
+ *  Printable keys as ASCII, special keys as KBD_KEY_*. Ctrl/Alt combinations and unknown
+ *  keys are dropped (logged). */
 int kbd_read(char *out, int max);
 /** Drop everything typed so far. */
 void kbd_flush(void);

@@ -9,12 +9,21 @@
  *   EVENT_NUM 0x02         number of pending events
  *   CHAR_EVENT_LEN 0x40    length of the next event
  *   CHAR_EVENT_BASE 0x50   [modifier, chars...]
+ * Every event is NUL-terminated and the length includes the NUL (verified on
+ * hardware: "y" = [79 00], len 2). A printable key is one character; special
+ * keys arrive as their lower-case name (verified: "backspace", "del", "esc",
+ * "tab", "up"; Enter, Down/Left/Right not seen yet), and the modifier byte is 0 none, 1 Ctrl, 4 Alt, 5 Ctrl+Alt
+ * (M5Stack demo ui_page_string.cpp). Alt alone sends no event. Names are mapped
+ * to control codes here (see kbd.h); unknown names and Ctrl/Alt combinations
+ * are dropped and logged, never typed.
  * Verified on hardware: the keyboard answers at 0x6D and INT (G50) was low
  * while plugged in. INT behaviour on key presses is not verified, so INT only
  * wakes the task early: presence is the ACK on 0x6D, and events are also
  * polled every CONFIG_KBD_POLL_MS while the keyboard is present.
  */
 #include <string.h>
+#include <strings.h>
+#include <stdio.h>
 #include "kbd.h"
 #include "board.h"
 #include "esp_log.h"
@@ -119,6 +128,52 @@ static void set_present(bool p)
     s_changes++;
 }
 
+/* special-key names (string mode) -> codes delivered by kbd_read(); case-insensitive */
+static const struct {
+    const char *name;
+    char code;
+} k_names[] = {
+    { "BACKSPACE", KBD_KEY_BACKSPACE }, { "BKSP", KBD_KEY_BACKSPACE }, { "BACK", KBD_KEY_BACKSPACE },
+    { "DEL", KBD_KEY_DEL }, { "DELETE", KBD_KEY_DEL },
+    { "ESC", KBD_KEY_ESC }, { "ESCAPE", KBD_KEY_ESC },
+    { "ENTER", KBD_KEY_ENTER }, { "RETURN", KBD_KEY_ENTER },
+    { "TAB", KBD_KEY_TAB },
+    { "UP", KBD_KEY_UP }, { "DOWN", KBD_KEY_DOWN }, { "LEFT", KBD_KEY_LEFT }, { "RIGHT", KBD_KEY_RIGHT },
+};
+
+static void deliver(uint8_t mod, const uint8_t *str, uint8_t len)
+{
+    char name[16];
+    memcpy(name, str, len);
+    name[len] = 0;
+    char hex[3 * 16 + 1] = "";
+    for (int i = 0; i < len; i++) {
+        snprintf(hex + 3 * i, 4, "%02X ", str[i]);
+    }
+    ESP_LOGD(TAG, "event: mod 0x%02X len %u [%s] \"%s\"", mod, len, hex, name);
+    if (mod != 0) {                              /* Ctrl / Alt combinations: not supported yet */
+        ESP_LOGI(TAG, "ignored: mod 0x%02X \"%s\"", mod, name);
+        return;
+    }
+    const size_t n = strnlen(name, len);         /* the length includes the terminating NUL */
+    if (n == 0) {
+        return;
+    }
+    if (n == 1) {                                /* printable character (Shift is applied by the keyboard) */
+        char c = name[0];
+        xQueueSend(s_q, &c, 0);                  /* full queue: drop (nobody is reading) */
+        return;
+    }
+    for (size_t i = 0; i < sizeof(k_names) / sizeof(k_names[0]); i++) {
+        if (!strcasecmp(name, k_names[i].name)) {
+            ESP_LOGD(TAG, "key \"%s\" -> 0x%02X", name, k_names[i].code);
+            xQueueSend(s_q, &k_names[i].code, 0);
+            return;
+        }
+    }
+    ESP_LOGI(TAG, "ignored: unknown key \"%s\"", name);
+}
+
 static void read_events(void)
 {
     uint8_t sta = 0, cnt = 0;
@@ -131,11 +186,7 @@ static void read_events(void)
             if (rd(REG_EVENT_LEN, &len, 1) != ESP_OK || len == 0 || len > 15 || rd(REG_EVENT_BASE, buf, len + 1) != ESP_OK) {
                 break;
             }
-            ESP_LOGI(TAG, "event: mod 0x%02X len %u first 0x%02X", buf[0], len, buf[1]);   /* key mapping */
-            for (int i = 1; i <= len; i++) {
-                char c = (char)buf[i];
-                xQueueSend(s_q, &c, 0);          /* full queue: drop (nobody is reading) */
-            }
+            deliver(buf[0], &buf[1], len);
         }
     }
     wr(REG_INT_STA, 0);
