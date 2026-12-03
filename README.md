@@ -89,7 +89,7 @@ tm5os is **source-available**, not open source: it is licensed under the
 
 - Free for personal, hobby, educational, research and non-profit use.
 - **Commercial use needs a separate licence** from the author: ask via
-  [GitHub issues](https://github.com/freestate/tm5os/issues).
+  [GitHub issues](https://github.com/freestate/t5sdk/issues).
 - Third-party parts keep their own licences (Apache-2.0, MIT, ESPRESSIF MIT): see
   [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Ship it with every firmware you distribute.
 - Contributions: see [`CONTRIBUTING.md`](CONTRIBUTING.md).

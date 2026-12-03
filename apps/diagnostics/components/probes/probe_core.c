@@ -73,7 +73,7 @@ static void soc(void)
     post_fact(it, "Firmware", "%s %s", app->project_name, app->version);
     post_fact(it, "Built", "%s %s", app->date, app->time);
     post_fact(it, "Licence", "PolyForm NC 1.0.0, see notices");
-    post_fact(it, "Notices", "github.com/freestate/tm5os");
+    post_fact(it, "Notices", "github.com/freestate/t5sdk");
     post_add(G, "SoC", POST_OK, ms_since(t0), "ESP32-P4 v%d.%d, %d cores @ %d MHz",
              ci.revision / 100, ci.revision % 100, ci.cores, CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
 }

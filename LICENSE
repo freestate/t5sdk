@@ -1,9 +1,9 @@
-Required Notice: Copyright (c) 2026 Akisa (https://github.com/freestate/tm5os)
+Required Notice: Copyright (c) 2026 Akisa (https://github.com/freestate/t5sdk)
 
 tm5os is source-available under the PolyForm Noncommercial License 1.0.0 below:
 free for personal, hobby, educational, research and non-profit use. Any commercial
 use needs a separate licence from the author - ask via
-https://github.com/freestate/tm5os/issues
+https://github.com/freestate/t5sdk/issues
 
 Files carrying a different SPDX-License-Identifier (for example the Apache-2.0
 files copied from Espressif) and all third-party dependencies keep their own
