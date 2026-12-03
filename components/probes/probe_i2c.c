@@ -18,8 +18,6 @@
 
 static const char *TAG = "probe.i2c";
 
-int g_probe_touch_fw = -1;
-
 typedef post_status_t (*id_fn)(uint8_t addr, int it);
 
 /* ---- per-chip identification -------------------------------------------- */
@@ -130,7 +128,6 @@ static post_status_t id_touch(uint8_t addr, int it)
         post_check(it, POST_WARN, "Firmware", "ACK, read failed");
         return POST_WARN;
     }
-    g_probe_touch_fw = fw;
     const char *v = fw == 1 ? "ST7121" : fw == 3 ? "ST7123" : "unknown";
     post_status_t st = fw == 1 ? POST_OK : POST_WARN;
     post_check(it, st, "Firmware", "%u -> panel %s", fw, v);

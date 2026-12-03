@@ -22,8 +22,12 @@ typedef struct {
 /** Read FW version and resolution. The panel must be out of reset. */
 esp_err_t touch_init(void);
 bool touch_ready(void);
+/** Firmware version register (1 = ST7121, 3 = ST7123), -1 before touch_init(). */
+int touch_fw_version(void);
+/** Level of TP_INT (G23); its behaviour while touched is not verified yet. */
+int touch_int_level(void);
 void touch_get_resolution(uint16_t *max_x, uint16_t *max_y);
-/** Poll the first touch point (non-blocking, one short I2C transaction when idle). */
+/** Poll the first touch point (non-blocking): 3 bytes when idle, +7 bytes per read while touched. */
 esp_err_t touch_read(touch_point_t *p);
 
 /** Last point seen by touch_read() (pressed=false if released). */

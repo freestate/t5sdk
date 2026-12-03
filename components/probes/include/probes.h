@@ -29,9 +29,6 @@ void probe_battery(void *arg);     /* optional: battery / charger via 0x44 + INA
 bool probe_sdmmc_lock(uint32_t timeout_ms);
 void probe_sdmmc_unlock(void);
 
-/* Set by probe_i2c: touch firmware version read from 0x55 (-1 if unknown). */
-extern int g_probe_touch_fw;
-
 #ifdef __cplusplus
 }
 #endif

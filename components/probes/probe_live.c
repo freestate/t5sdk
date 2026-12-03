@@ -94,6 +94,7 @@ static void live_touch(int it)
     } else {
         post_fact_live(it, "Finger", "none (touch the screen)");
     }
+    post_fact_live(it, "TP_INT (G23)", "%s", touch_int_level() ? "HIGH" : "LOW");
 }
 
 static void live_c6(int it)

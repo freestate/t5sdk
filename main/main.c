@@ -84,7 +84,6 @@ static void display_bringup(void *arg)
     esp_err_t e = ui_display_init();
     post_check(panel, e == ESP_OK ? POST_OK : POST_FAIL, "DSI bring-up", "%s",
                e == ESP_OK ? "video stream running" : esp_err_to_name(e));
-    post_fact(panel, "Controller", "ST7121 (touch FW %d)", g_probe_touch_fw);
     post_fact(panel, "Resolution", "720x1280 native, UI rotates");
     post_fact(panel, "MIPI-DSI", "2 lanes @ %d Mbps", CONFIG_UI_LANE_BITRATE_MBPS);
     post_fact(panel, "Pixel clock", "%d MHz, RGB565", CONFIG_UI_DPI_CLOCK_MHZ);
@@ -96,19 +95,20 @@ static void display_bringup(void *arg)
         post_add("Display", "Panel", POST_FAIL, ms_since(t0), "display bring-up failed");
         return;
     }
-    if (g_probe_touch_fw >= 0 && g_probe_touch_fw != 1) {
-        post_check(panel, POST_WARN, "Panel variant", "touch FW %d: not an ST7121?", g_probe_touch_fw);
-    }
     post_add("Display", "Panel", POST_OK, ms_since(t0), "ST7121 720x1280, DSI %d Mbps", CONFIG_UI_LANE_BITRATE_MBPS);
 
     t0 = esp_timer_get_time();
     int tp = post_item("Display", "Touch");
     e = touch_init();
     if (e == ESP_OK) {
+        post_fact(panel, "Controller", "ST7121 (touch FW %d)", touch_fw_version());
+        if (touch_fw_version() != 1) {
+            post_check(panel, POST_WARN, "Panel variant", "touch FW %d: not an ST7121?", touch_fw_version());
+        }
         uint16_t mx, my;
         touch_get_resolution(&mx, &my);
         post_check(tp, POST_OK, "Touch input", "%ux%u, native frame", mx, my);
-        post_fact(tp, "Read mode", "polled 50 Hz (TP_INT G23 unused)");
+        post_fact(tp, "Read mode", "polled 50 Hz, slot 0 first (7 B)");
         post_fact(tp, "Bus speed", "100 kHz");
         post_add("Display", "Touch", POST_OK, ms_since(t0), "ST712x @0x55, %ux%u, tap tiles", mx, my);
     } else {
