@@ -26,6 +26,9 @@ void touch_get_resolution(uint16_t *max_x, uint16_t *max_y);
 /** Poll the first touch point (non-blocking, one short I2C transaction when idle). */
 esp_err_t touch_read(touch_point_t *p);
 
+/** Last point seen by touch_read() (pressed=false if released). */
+touch_point_t touch_last(void);
+
 #ifdef __cplusplus
 }
 #endif

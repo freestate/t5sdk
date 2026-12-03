@@ -51,6 +51,41 @@ static void pin_table(int it, int chip, const iox_regs_t *r)
     }
 }
 
+/* live: re-read both expanders and update the pin table + rail enables (no summaries) */
+void probe_board_live_pins(int it)
+{
+    iox_regs_t e1 = read_iox(board_iox1());
+    iox_regs_t e2 = read_iox(board_iox2());
+    if (e1.ok) {
+        pin_table(it, 1, &e1);
+    }
+    if (e2.ok) {
+        pin_table(it, 2, &e2);
+    }
+}
+
+void probe_board_live_power(int it)
+{
+    iox_regs_t e1 = read_iox(board_iox1());
+    iox_regs_t e2 = read_iox(board_iox2());
+    uint8_t b[2];
+    if (board_i2c_read_reg(TAB5_ADDR_INA226, 0x02, b, 2) == ESP_OK) {
+        int mv = (((b[0] << 8) | b[1]) * 125) / 100;
+        post_fact_live(it, "Bus voltage", "%d.%03d V", mv / 1000, mv % 1000);
+    }
+    if (board_i2c_read_reg(TAB5_ADDR_INA226, 0x01, b, 2) == ESP_OK) {
+        long uv = ((int16_t)((b[0] << 8) | b[1]) * 25L) / 10;
+        post_fact_live(it, "Shunt voltage", "%ld uV", uv);
+    }
+    if (e1.ok) {
+        post_fact_live(it, "EXT5V_EN (E1.P2)", "%s (Grove/M5-Bus 5 V)", level(&e1, IOX1_P_EXT5V_EN) ? "on" : "off");
+    }
+    if (e2.ok) {
+        post_fact_live(it, "USB5V_EN (E2.P3)", "%s (USB-A VBUS)", level(&e2, IOX2_P_USB5V_EN) ? "on" : "off");
+        post_fact_live(it, "WLAN_PWR (E2.P0)", "%s (ESP32-C6)", level(&e2, IOX2_P_WLAN_PWR_EN) ? "on" : "off");
+    }
+}
+
 void probe_board_state(void *arg)
 {
     (void)arg;

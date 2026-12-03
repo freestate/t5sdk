@@ -19,6 +19,8 @@
 #include "ui_status.h"
 #include "imu.h"
 #include "touch.h"
+#include "tests.h"
+#include "nvs_flash.h"
 #include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_app_desc.h"
@@ -113,6 +115,16 @@ void app_main(void)
     ESP_LOGI(TAG, " M5Stack Tab5 power-on self-test, built %s %s", app->date, app->time);
     ESP_LOGI(TAG, "=====================================================");
 
+    /* NVS: persistent settings (e.g. camera white balance) */
+    esp_err_t nv = nvs_flash_init();
+    if (nv == ESP_ERR_NVS_NO_FREE_PAGES || nv == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        nv = nvs_flash_init();
+    }
+    if (nv != ESP_OK) {
+        ESP_LOGW(TAG, "NVS init failed: %s (settings will not persist)", esp_err_to_name(nv));
+    }
+
     const uint32_t T = CONFIG_POST_PROBE_TIMEOUT_MS;
 
     /* 1. core */
@@ -126,6 +138,12 @@ void app_main(void)
 
     /* 3b. IMU */
     post_run("IMU", "BMI270", probe_imu, NULL, T, POST_FAIL);
+
+    /* 3c. audio path (silent: init only, the test runs from its buttons) */
+    post_run("Audio", "Record & play", test_audio_init, NULL, T, POST_WARN);
+
+    /* 3d. camera pipeline (no streaming at boot; live view from its button) */
+    post_run("Camera", "SC2356", test_camera_init, NULL, T + 2000, POST_WARN);
 
     /* 4. ESP32-C6 */
     post_run("ESP32-C6", "ESP32-C6", probe_c6, NULL, T + CONFIG_POST_C6_BOOT_WAIT_MS, POST_WARN);
@@ -141,6 +159,7 @@ void app_main(void)
     /* 7. final pin/rail snapshot (after the C6 switched WLAN power on) */
     post_run("Board", "IO expanders", probe_board_state, NULL, T, POST_WARN);
 
+    probe_live_register();
     post_log_summary();
     ESP_LOGI(TAG, "POST complete in %lu ms -> %s", (unsigned long)(esp_timer_get_time() / 1000),
              post_status_str(post_overall()));
@@ -169,6 +188,14 @@ void app_main(void)
             }
         }
 #endif
+        /* live values of the open item: 2 Hz, 5 Hz while a test action runs */
+        if (tick % (post_action_busy(NULL, NULL) ? 10 : 25) == 0) {
+            int it = ui_status_current_item();
+            if (it >= 0) {
+                post_live_run(it);
+                ui_status_live_refresh();
+            }
+        }
         if (tick % 50) {
             continue;
         }

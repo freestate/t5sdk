@@ -1,0 +1,5 @@
+# esp_codec_dev is only linked when CONFIG_AUDIO_BACKEND_CODEC_DEV is set
+# (see CMakeLists.txt); the native backend builds without it.
+dependencies:
+  espressif/esp_codec_dev:
+    version: "~1.5"

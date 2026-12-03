@@ -152,7 +152,7 @@ static post_status_t id_sc2356(uint8_t addr, int it)
     uint16_t v = (id[0] << 8) | id[1];
     post_status_t st = v == 0xEB52 ? POST_OK : POST_WARN;
     post_check(it, st, "Chip ID", "0x%04X (expect 0xEB52)", v);
-    post_fact(it, "Interface", "MIPI-CSI 2-lane (not tested)");
+    post_fact(it, "Interface", "MIPI-CSI 1-lane (= SC202CS)");
     return st;
 }
 

@@ -14,6 +14,7 @@ static const char *TAG = "touch";
 #define MAX_SLOTS         10
 
 static bool s_ready;
+static touch_point_t s_last;
 static uint16_t s_max_x, s_max_y;
 static uint8_t s_slots;
 
@@ -41,7 +42,27 @@ esp_err_t touch_init(void)
     return ESP_OK;
 }
 
+touch_point_t touch_last(void)
+{
+    return s_last;
+}
+
+static esp_err_t touch_read_raw(touch_point_t *p);
+
 esp_err_t touch_read(touch_point_t *p)
+{
+    esp_err_t e = touch_read_raw(p);
+    if (e == ESP_OK) {
+        if (p->pressed) {
+            s_last = *p;
+        } else {
+            s_last.pressed = false;
+        }
+    }
+    return e;
+}
+
+static esp_err_t touch_read_raw(touch_point_t *p)
 {
     p->pressed = false;
     ESP_RETURN_ON_FALSE(s_ready, ESP_ERR_INVALID_STATE, TAG, "not initialised");

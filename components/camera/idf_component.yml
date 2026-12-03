@@ -1,0 +1,5 @@
+# esp_video (+ esp_cam_sensor) is only linked when CONFIG_CAMERA_BACKEND_ESP_VIDEO
+# is set (see CMakeLists.txt); the native backend builds without it.
+dependencies:
+  espressif/esp_video:
+    version: "~2.6"

@@ -3,6 +3,7 @@
 #include "post_report.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "post";
 
@@ -10,7 +11,8 @@ static const char *TAG = "post";
 static post_item_t s_items[POST_MAX_ITEMS];
 static size_t s_n;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-static volatile uint32_t s_gen;
+static volatile uint32_t s_gen;    /* structure: items, status, summary */
+static volatile uint32_t s_fgen;   /* fact values */
 
 const char *post_status_str(post_status_t s)
 {
@@ -187,11 +189,15 @@ static bool fact_put(int idx, int st, const char *label, const char *value, bool
         if (strcmp(it->facts[f].value, value) || it->facts[f].status != st) {
             strlcpy(it->facts[f].value, value, sizeof(it->facts[f].value));
             it->facts[f].status = (int8_t)st;
-            s_gen++;
+            s_fgen++;
+        }
+        if (added) {
+            s_gen++;   /* new row: layout changes */
         }
         if (st != POST_NO_STATUS && post_status_rank((post_status_t)st) > post_status_rank(it->status)) {
             it->status = (post_status_t)st;
             *item_changed = true;
+            s_gen++;
         }
     }
     taskEXIT_CRITICAL(&s_mux);
@@ -264,11 +270,96 @@ bool post_live_run(int idx)
     return true;
 }
 
+/* ---- actions ----------------------------------------------------------------- */
+
+static volatile int s_act_item = -1, s_act_k = -1;
+static volatile bool s_act_cancel;
+
+void post_action_cancel(void)
+{
+    s_act_cancel = true;
+}
+
+bool post_action_cancelled(void)
+{
+    return s_act_cancel;
+}
+
+void post_action_add(int idx, const char *label, post_action_fn fn)
+{
+    if (!idx_ok(idx)) {
+        return;
+    }
+    taskENTER_CRITICAL(&s_mux);
+    post_item_t *it = &s_items[idx];
+    if (it->nactions < POST_MAX_ACTIONS) {
+        strlcpy(it->actions[it->nactions].label, label, sizeof(it->actions[0].label));
+        it->actions[it->nactions].fn = fn;
+        it->nactions++;
+        s_gen++;
+    }
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+bool post_action_busy(int *idx, int *k)
+{
+    if (idx) {
+        *idx = s_act_item;
+    }
+    if (k) {
+        *k = s_act_k;
+    }
+    return s_act_item >= 0;
+}
+
+static void action_task(void *arg)
+{
+    (void)arg;
+    int idx = s_act_item, k = s_act_k;
+    ESP_LOGI(TAG, "action start: %s/%s [%s]", s_items[idx].group, s_items[idx].name, s_items[idx].actions[k].label);
+    s_items[idx].actions[k].fn(idx);
+    ESP_LOGI(TAG, "action done:  %s/%s [%s]", s_items[idx].group, s_items[idx].name, s_items[idx].actions[k].label);
+    taskENTER_CRITICAL(&s_mux);
+    s_act_item = s_act_k = -1;
+    s_gen++;                     /* buttons change look */
+    taskEXIT_CRITICAL(&s_mux);
+    vTaskDelete(NULL);
+}
+
+bool post_action_start(int idx, int k)
+{
+    if (!idx_ok(idx) || k < 0 || k >= s_items[idx].nactions) {
+        return false;
+    }
+    taskENTER_CRITICAL(&s_mux);
+    bool busy = s_act_item >= 0;
+    if (!busy) {
+        s_act_cancel = false;
+        s_act_item = idx;
+        s_act_k = k;
+        s_gen++;
+    }
+    taskEXIT_CRITICAL(&s_mux);
+    if (busy) {
+        return false;
+    }
+    if (xTaskCreate(action_task, "post_action", 8192, NULL, 4, NULL) != pdPASS) {
+        s_act_item = s_act_k = -1;
+        return false;
+    }
+    return true;
+}
+
 /* ---- reading --------------------------------------------------------------- */
 
 uint32_t post_generation(void)
 {
     return s_gen;
+}
+
+uint32_t post_fact_generation(void)
+{
+    return s_fgen;
 }
 
 size_t post_count(void)

@@ -40,6 +40,14 @@ typedef struct {
 } post_fact_t;
 
 typedef void (*post_live_fn)(int item);
+typedef void (*post_action_fn)(int item);
+
+#define POST_MAX_ACTIONS 4
+
+typedef struct {
+    char label[16];
+    post_action_fn fn;
+} post_action_t;
 
 typedef struct {
     char group[12];
@@ -50,6 +58,8 @@ typedef struct {
     uint8_t nfacts;
     post_fact_t facts[POST_MAX_FACTS];
     post_live_fn live;
+    uint8_t nactions;
+    post_action_t actions[POST_MAX_ACTIONS];
 } post_item_t;
 
 const char *post_status_str(post_status_t s);
@@ -88,10 +98,24 @@ void post_set_live(int idx, post_live_fn fn);
 /** Call the item's live hook if it has one. Returns true if it has one. */
 bool post_live_run(int idx);
 
+/* ---- actions (buttons on the item screen) --------------------------------- */
+
+/** Add a button to an item. fn runs in a background task when tapped. */
+void post_action_add(int idx, const char *label, post_action_fn fn);
+/** Start action k of item idx. Only one action runs at a time; false if busy/invalid. */
+bool post_action_start(int idx, int k);
+/** Ask the running action to stop (it polls post_action_cancelled()). */
+void post_action_cancel(void);
+bool post_action_cancelled(void);
+/** True while an action runs; idx and k tell which (may be NULL). */
+bool post_action_busy(int *idx, int *k);
+
 /* ---- reading ------------------------------------------------------------- */
 
-/** Incremented on every change: lets the UI detect updates cheaply. */
+/** Incremented when items, statuses, summaries or fact rows are added/changed (full redraw). */
 uint32_t post_generation(void);
+/** Incremented when any fact VALUE changes (live values: redraw only the changed rows). */
+uint32_t post_fact_generation(void);
 size_t post_count(void);
 /** Snapshot of item i (safe while probes still write). 0 on success. */
 int post_get(size_t i, post_item_t *out);

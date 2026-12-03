@@ -72,3 +72,8 @@ imu_orient_t imu_orientation_update(bool *changed)
     }
     return s_stable;
 }
+
+imu_orient_t imu_orientation_current(void)
+{
+    return s_stable;
+}

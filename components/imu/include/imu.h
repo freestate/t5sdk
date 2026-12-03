@@ -33,6 +33,8 @@ typedef enum {
  * when it differs from the previous call's result.
  */
 imu_orient_t imu_orientation_update(bool *changed);
+/** Last stable orientation (no sensor access). */
+imu_orient_t imu_orientation_current(void);
 
 #ifdef __cplusplus
 }

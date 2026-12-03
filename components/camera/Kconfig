@@ -1,0 +1,50 @@
+menu "Tab5 POST: camera"
+
+    choice CAMERA_BACKEND
+        prompt "Camera backend (SC202CS on MIPI-CSI)"
+        default CAMERA_BACKEND_ESP_VIDEO
+        help
+            The rest of tm5os only uses camera.h, so a backend can be replaced
+            without touching probes or UI.
+
+        config CAMERA_BACKEND_ESP_VIDEO
+            bool "Espressif esp_video + esp_cam_sensor (managed components)"
+        config CAMERA_BACKEND_NATIVE
+            bool "Hand-written CSI + ISP + sensor driver (not implemented yet)"
+    endchoice
+
+    config CAMERA_XCLK_GPIO
+        int "Sensor clock (XCLK) output GPIO, -1 = none"
+        default -1
+        help
+            The SC202CS register tables assume a 24 MHz input clock.
+            Experiment: drive it from the P4 clock router on G36.
+
+    # Defaults: tuned by eye on a real Tab5 under ~4000 K light (2026-12-03)
+    config CAMERA_WB_RED_X1000
+        int "Default white-balance red gain x1000 (used until calibrated)"
+        default 1652
+        range 250 3999
+
+    config CAMERA_WB_BLUE_X1000
+        int "Default white-balance blue gain x1000 (used until calibrated)"
+        default 1533
+        range 250 3999
+
+    config CAMERA_WB_WARMTH_PCT
+        int "White-balance calibration warmth (blue target below green, %)"
+        default 3
+        range 0 15
+        help
+            Calibration aims at B = G * (1 - warmth). A perfectly neutral
+            camera tends to look cool next to the eye's adaptation to room light.
+
+    config CAMERA_WIDTH
+        int "Capture width"
+        default 1280
+
+    config CAMERA_HEIGHT
+        int "Capture height"
+        default 720
+
+endmenu

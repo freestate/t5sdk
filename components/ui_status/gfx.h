@@ -32,5 +32,17 @@ int gfx_text(int x, int y, int s, uint16_t fg, const char *str);
 /* Like gfx_text but clipped to max_chars (adds '~' when truncated). */
 int gfx_text_n(int x, int y, int s, uint16_t fg, const char *str, int max_chars);
 int gfx_text_width(int s, const char *str);
+/* Draw an RGB565 image scaled (nearest neighbour) into the logical rect dx,dy,dw,dh. */
+void gfx_blit_scaled(const uint16_t *src, int sw, int sh, int dx, int dy, int dw, int dh);
+/*
+ * Hardware path (PPA scale-rotate-mirror): draw an RGB565 image scaled by
+ * `scale` (multiple of 1/16) with its top-left at logical dx,dy. The PPA
+ * writes straight into the framebuffer (no CPU copy, no cache flush needed
+ * for that area). Returns false if the PPA is unavailable/failed.
+ */
+bool gfx_blit_ppa(const uint16_t *src, int sw, int sh, int dx, int dy, float scale);
+/* Redirect drawing into an off-screen RGB565 buffer (row-major, no rotation);
+ * NULL restores the framebuffer. Used to prepare overlays for the PPA. */
+void gfx_target(uint16_t *buf, int w, int h);
 /* Write back the CPU cache so the DPI DMA sees the new pixels. */
 void gfx_flush(void);

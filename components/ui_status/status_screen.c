@@ -18,6 +18,8 @@
 #include "post_report.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
+#include "esp_cache.h"
 
 static const char *TAG = "ui.status";
 
@@ -39,11 +41,16 @@ static const char *TAG = "ui.status";
 #define IDLE_TIMEOUT_US   (60LL * 1000 * 1000)
 #define TARGET_NONE       (-1)
 #define TARGET_BACK       (-2)
+#define TARGET_ACTION(k)  (-10 - (k))
+#define IS_ACTION(t)      ((t) <= -10 && (t) > -10 - POST_MAX_ACTIONS)
 
 /* Fixed tile order; unknown groups are appended in order of appearance. */
 static const char *const k_group_order[] = {
     "Core", "Board", "Display", "IMU", "Audio", "Camera", "ESP32-C6", "Removable",
 };
+
+static volatile bool s_excl;
+static void live_touch(bool pressed, int nx, int ny);     /* a test owns the screen (e.g. camera live view) */
 
 /* ---- grouping ------------------------------------------------------------ */
 
@@ -116,6 +123,9 @@ static struct {
     int tile_ref[MAX_TILES];  /* group index (overview) or registry index (group view) */
     int ntiles;
     rect_t back;
+    rect_t actions[POST_MAX_ACTIONS];
+    int nactions;
+    int drawn_busy_item, drawn_busy_k;   /* action state when the item was drawn */
 } s_ui = { .view = VIEW_OVERVIEW, .pressed = TARGET_NONE };
 
 /* ---- drawing helpers ----------------------------------------------------- */
@@ -326,6 +336,34 @@ static void draw_group(const group_t *g)
 
 /* ---- level 3: item ------------------------------------------------------- */
 
+static post_item_t s_shown;      /* item as last drawn (for partial live refresh) */
+static struct { int y0, per_col, row_h, cw, gap; } s_tab;
+
+static void draw_fact(int f, const post_fact_t *fa)
+{
+    const int row_h = s_tab.row_h, cw = s_tab.cw, badge_w = 84;
+    int x = s_tab.gap + (f / s_tab.per_col) * (cw + s_tab.gap);
+    int y = s_tab.y0 + (f % s_tab.per_col) * row_h;
+    gfx_fill_rect(x, y, cw, row_h - 6, C_ROW);
+    bool chk = fa->status != POST_NO_STATUS;
+    int text_w = cw - 24 - (chk ? badge_w + 12 : 0);
+    if (chk) {
+        badge(x + cw - badge_w - 6, y + 6, badge_w, row_h - 18, 2,
+              status_color((post_status_t)fa->status), C_BLACK, status_short((post_status_t)fa->status));
+    }
+    /* label + value stacked if there is room, otherwise on one line */
+    if (row_h >= 50) {
+        gfx_text_n(x + 12, y + 6, 2, C_DIM, fa->label, text_w / 12);
+        int vs = (row_h >= 64 && (int)strlen(fa->value) * 18 <= text_w) ? 3 : 2;
+        gfx_text_n(x + 12, y + 6 + 14 + 8, vs, C_TEXT, fa->value, text_w / (6 * vs));
+    } else {
+        int lw = text_w * 2 / 5;
+        gfx_text_n(x + 12, y + (row_h - 6 - 14) / 2, 2, C_DIM, fa->label, lw / 12);
+        gfx_text_n(x + 12 + lw, y + (row_h - 6 - 14) / 2, 2, C_TEXT, fa->value, (text_w - lw) / 12);
+    }
+}
+
+
 static void draw_item(void)
 {
     const int W = gfx_w();
@@ -348,11 +386,36 @@ static void draw_item(void)
 
     /* fact table: label (small, dim) above value (large) */
     const int n = s_item.nfacts;
+    s_shown = s_item;                          /* remembered for partial live refresh */
     if (n == 0) {
         gfx_text(24, y0 + 20, 3, C_DIM, "no details recorded");
         return;
     }
-    const int avail = foot_y() - gap - y0;
+    /* action buttons (tests) along the bottom */
+    int bottom = foot_y() - gap;
+    s_ui.nactions = s_item.nactions;
+    if (s_item.nactions) {
+        const int bh = 96, n_a = s_item.nactions;
+        const int bw = (W - gap * (n_a + 1)) / n_a;
+        int bi, bk;
+        bool busy = post_action_busy(&bi, &bk);
+        s_ui.drawn_busy_item = busy ? bi : -1;
+        s_ui.drawn_busy_k = busy ? bk : -1;
+        bottom -= bh + gap;
+        for (int k = 0; k < n_a; k++) {
+            rect_t r = { gap + k * (bw + gap), bottom + gap, bw, bh };
+            s_ui.actions[k] = r;
+            bool running = busy && bi == s_ui.item && bk == k;
+            uint16_t bg = running ? C_WARN : busy ? C_ROW : (s_ui.pressed == TARGET_ACTION(k) ? C_TILE_ON : C_HDR);
+            gfx_fill_rect(r.x, r.y, r.w, r.h, bg);
+            frame(r.x, r.y, r.w, r.h, 3, busy && !running ? C_ROW : C_DIM);
+            const char *txt = running ? "RUNNING" : s_item.actions[k].label;
+            int ts = gfx_text_width(4, txt) <= r.w - 24 ? 4 : 3;
+            gfx_text(r.x + (r.w - gfx_text_width(ts, txt)) / 2, r.y + (r.h - 7 * ts) / 2, ts,
+                     running ? C_BLACK : busy ? C_DIM : C_TEXT, txt);
+        }
+    }
+    const int avail = bottom - y0;
     int rows_fit = avail / 56;                 /* comfortable row height */
     int cols = (n + rows_fit - 1) / rows_fit;
     int max_cols = portrait() ? 2 : 3;
@@ -362,34 +425,16 @@ static void draw_item(void)
     if (cols < 1) {
         cols = 1;
     }
-    const int per_col = (n + cols - 1) / cols;
-    int row_h = avail / per_col;
-    if (row_h > 76) {
-        row_h = 76;
+    s_tab.per_col = (n + cols - 1) / cols;
+    s_tab.row_h = avail / s_tab.per_col;
+    if (s_tab.row_h > 76) {
+        s_tab.row_h = 76;
     }
-    const int cw = (W - gap * (cols + 1)) / cols;
-    const int badge_w = 84;
-
+    s_tab.cw = (W - gap * (cols + 1)) / cols;
+    s_tab.gap = gap;
+    s_tab.y0 = y0;
     for (int f = 0; f < n; f++) {
-        const post_fact_t *fa = &s_item.facts[f];
-        int x = gap + (f / per_col) * (cw + gap), y = y0 + (f % per_col) * row_h;
-        gfx_fill_rect(x, y, cw, row_h - 6, C_ROW);
-        bool chk = fa->status != POST_NO_STATUS;
-        int text_w = cw - 24 - (chk ? badge_w + 12 : 0);
-        if (chk) {
-            badge(x + cw - badge_w - 6, y + 6, badge_w, row_h - 18, 2,
-                  status_color((post_status_t)fa->status), C_BLACK, status_short((post_status_t)fa->status));
-        }
-        /* label + value stacked if there is room, otherwise on one line */
-        if (row_h >= 50) {
-            gfx_text_n(x + 12, y + 6, 2, C_DIM, fa->label, text_w / 12);
-            int vs = (row_h >= 64 && (int)strlen(fa->value) * 18 <= text_w) ? 3 : 2;
-            gfx_text_n(x + 12, y + 6 + 14 + 8, vs, C_TEXT, fa->value, text_w / (6 * vs));
-        } else {
-            int lw = text_w * 2 / 5;
-            gfx_text_n(x + 12, y + (row_h - 6 - 14) / 2, 2, C_DIM, fa->label, lw / 12);
-            gfx_text_n(x + 12 + lw, y + (row_h - 6 - 14) / 2, 2, C_TEXT, fa->value, (text_w - lw) / 12);
-        }
+        draw_fact(f, &s_item.facts[f]);
     }
 }
 
@@ -407,12 +452,13 @@ static int group_index(const char *name)
 
 void ui_status_render(void)
 {
-    if (!gfx_ready()) {
+    if (!gfx_ready() || s_excl) {
         return;
     }
     build_groups();
     gfx_fill_rect(0, 0, gfx_w(), gfx_h(), C_BG);
     s_ui.ntiles = 0;
+    s_ui.nactions = 0;
     s_ui.back = (rect_t){ 0 };
 
     int g = s_ui.view == VIEW_OVERVIEW ? -1 : group_index(s_ui.group);
@@ -448,6 +494,11 @@ static int hit(int x, int y)
     if (s_ui.view != VIEW_OVERVIEW && in(&s_ui.back, x, y)) {
         return TARGET_BACK;
     }
+    for (int k = 0; k < s_ui.nactions; k++) {
+        if (in(&s_ui.actions[k], x, y)) {
+            return post_action_busy(NULL, NULL) ? TARGET_NONE : TARGET_ACTION(k);
+        }
+    }
     for (int k = 0; k < s_ui.ntiles; k++) {
         if (in(&s_ui.tiles[k], x, y)) {
             return k;
@@ -459,6 +510,10 @@ static int hit(int x, int y)
 void ui_status_touch(bool pressed, int nx, int ny)
 {
     if (!gfx_ready()) {
+        return;
+    }
+    if (s_excl) {                         /* full-screen test: control bar or tap = exit */
+        live_touch(pressed, nx, ny);
         return;
     }
     if (pressed) {
@@ -477,7 +532,11 @@ void ui_status_touch(bool pressed, int nx, int ny)
         return;
     }
     s_ui.pressed = TARGET_NONE;
-    if (t == TARGET_BACK) {
+    if (IS_ACTION(t)) {
+        int k = -10 - t;
+        ESP_LOGI(TAG, "action %d on item %d", k, s_ui.item);
+        post_action_start(s_ui.item, k);
+    } else if (t == TARGET_BACK) {
         s_ui.view = s_ui.view == VIEW_ITEM ? VIEW_GROUP : VIEW_OVERVIEW;
     } else if (s_ui.view == VIEW_OVERVIEW) {
         strlcpy(s_ui.group, s_groups[s_ui.tile_ref[t]].name, sizeof(s_ui.group));
@@ -493,7 +552,7 @@ void ui_status_touch(bool pressed, int nx, int ny)
 
 void ui_status_tick(void)
 {
-    if (!gfx_ready()) {
+    if (!gfx_ready() || s_excl) {
         return;
     }
     if (s_ui.view != VIEW_OVERVIEW && s_ui.pressed == TARGET_NONE &&
@@ -509,4 +568,192 @@ void ui_status_tick(void)
 int ui_status_current_item(void)
 {
     return s_ui.view == VIEW_ITEM ? s_ui.item : -1;
+}
+
+void ui_status_live_refresh(void)
+{
+    if (!gfx_ready() || s_excl || s_ui.view != VIEW_ITEM || s_ui.pressed != TARGET_NONE) {
+        return;
+    }
+    if (post_get(s_ui.item, &s_item) != 0) {
+        return;
+    }
+    int bi, bk;
+    if (!post_action_busy(&bi, &bk)) {
+        bi = bk = -1;
+    }
+    if (s_item.nfacts != s_shown.nfacts || s_item.status != s_shown.status ||
+        strcmp(s_item.summary, s_shown.summary) || bi != s_ui.drawn_busy_item || bk != s_ui.drawn_busy_k) {
+        ui_status_render();              /* structure changed: full redraw */
+        return;
+    }
+    bool any = false;
+    for (int f = 0; f < s_item.nfacts; f++) {
+        const post_fact_t *a = &s_item.facts[f], *b = &s_shown.facts[f];
+        if (a->status != b->status || strcmp(a->value, b->value)) {
+            draw_fact(f, a);             /* only the changed row */
+            s_shown.facts[f] = *a;
+            any = true;
+        }
+    }
+    if (any) {
+        gfx_flush();
+    }
+}
+
+/* live-view state: caption + control bar (both drawn off-screen, placed by the PPA) */
+static uint16_t *s_cap_buf;      /* W x CAP_H RGB565 */
+static uint16_t *s_bar_buf;      /* W x BAR_H RGB565 */
+static char s_last_cap[96];
+static int s_last_rot = -1;
+#define CAP_H 48
+#define BAR_H 96
+#define MAX_LIVE_BTN 6
+
+static struct {
+    const char *const *labels;
+    int n;
+    int pressed;                  /* button under the finger, -1 none */
+    volatile int tapped;          /* released on a button, -1 none */
+    bool dirty;                   /* bar needs redraw */
+} s_lb = { .pressed = -1, .tapped = -1 };
+
+void ui_status_live_buttons(const char *const *labels, int n)
+{
+    s_lb.labels = labels;
+    s_lb.n = n > MAX_LIVE_BTN ? MAX_LIVE_BTN : n;
+    s_lb.pressed = -1;
+    s_lb.tapped = -1;
+    s_lb.dirty = true;
+}
+
+int ui_status_live_button_poll(void)
+{
+    int t = s_lb.tapped;
+    s_lb.tapped = -1;
+    return t;
+}
+
+static int live_button_at(int x, int y)
+{
+    const int W = gfx_w(), H = gfx_h();
+    if (s_lb.n == 0 || y < H - BAR_H) {
+        return -1;
+    }
+    int k = x * s_lb.n / W;
+    return k < 0 ? -1 : k >= s_lb.n ? s_lb.n - 1 : k;
+}
+
+/* exclusive-mode touch: buttons if a control bar is shown, otherwise tap = exit */
+static void live_touch(bool pressed, int nx, int ny)
+{
+    if (s_lb.n == 0) {
+        if (!pressed) {
+            post_action_cancel();
+        }
+        return;
+    }
+    int x, y;
+    gfx_from_native(nx, ny, &x, &y);
+    if (pressed) {
+        int k = live_button_at(x, y);
+        if (k != s_lb.pressed) {
+            s_lb.pressed = k;
+            s_lb.dirty = true;
+        }
+    } else if (s_lb.pressed >= 0) {
+        s_lb.tapped = s_lb.pressed;
+        s_lb.pressed = -1;
+        s_lb.dirty = true;
+    }
+}
+
+static void draw_live_bar(int W, int H)
+{
+    if (!s_bar_buf) {
+        s_bar_buf = heap_caps_aligned_calloc(128, 1280 * BAR_H, sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+        if (!s_bar_buf) {
+            return;
+        }
+    }
+    gfx_target(s_bar_buf, W, BAR_H);
+    gfx_fill_rect(0, 0, W, BAR_H, C_BLACK);
+    const int bw = W / s_lb.n;
+    for (int k = 0; k < s_lb.n; k++) {
+        int x = k * bw + 6, w = bw - 12;
+        gfx_fill_rect(x, 6, w, BAR_H - 12, k == s_lb.pressed ? C_TILE_ON : C_HDR);
+        frame(x, 6, w, BAR_H - 12, 3, C_DIM);
+        const char *t = s_lb.labels[k];
+        int ts = gfx_text_width(4, t) <= w - 16 ? 4 : gfx_text_width(3, t) <= w - 16 ? 3 : 2;
+        gfx_text(x + (w - gfx_text_width(ts, t)) / 2, (BAR_H - 7 * ts) / 2, ts, C_TEXT, t);
+    }
+    gfx_target(NULL, 0, 0);
+    esp_cache_msync(s_bar_buf, 1280 * BAR_H * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    gfx_blit_ppa(s_bar_buf, W, BAR_H, 0, H - BAR_H, 1.0f);
+}
+
+void ui_status_exclusive(bool on)
+{
+    if (on) {
+        s_excl = true;
+        s_ui.pressed = TARGET_NONE;
+        s_last_cap[0] = 0;
+        s_last_rot = (int)gfx_rotation();
+        s_lb.dirty = true;
+        gfx_fill_rect(0, 0, gfx_w(), gfx_h(), C_BLACK);
+        gfx_flush();             /* from here on only the PPA writes the framebuffer */
+    } else {
+        s_excl = false;
+        s_lb.n = 0;
+        ui_status_render();
+    }
+}
+
+void ui_status_show_frame(const uint16_t *rgb565, int w, int h, const char *caption)
+{
+    if (!gfx_ready()) {
+        return;
+    }
+    const int W = gfx_w(), H = gfx_h();
+    if (s_last_rot != (int)gfx_rotation()) {   /* turned: clear letterbox, redraw overlays */
+        gfx_fill_rect(0, 0, W, H, C_BLACK);
+        gfx_flush();
+        s_last_rot = (int)gfx_rotation();
+        s_last_cap[0] = 0;
+        s_lb.dirty = true;
+    }
+    /* overlays are rendered off-screen and placed by the PPA: the CPU must not
+     * write framebuffer lines the PPA also writes (cache write-backs corrupt them) */
+    if (caption && strcmp(caption, s_last_cap)) {
+        if (!s_cap_buf) {
+            s_cap_buf = heap_caps_aligned_calloc(128, 1280 * CAP_H, sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+        }
+        if (s_cap_buf) {
+            strlcpy(s_last_cap, caption, sizeof(s_last_cap));
+            gfx_target(s_cap_buf, W, CAP_H);
+            gfx_fill_rect(0, 0, W, CAP_H, C_BLACK);
+            gfx_text_n(16, (CAP_H - 21) / 2, 3, C_TEXT, caption, (W - 32) / 18);
+            gfx_target(NULL, 0, 0);
+            esp_cache_msync(s_cap_buf, 1280 * CAP_H * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+            gfx_blit_ppa(s_cap_buf, W, CAP_H, 0, 0, 1.0f);
+        }
+    }
+    const int bar = s_lb.n ? BAR_H : 0;
+    if (s_lb.n && s_lb.dirty) {
+        s_lb.dirty = false;
+        draw_live_bar(W, H);
+    }
+    /* image: fit between caption and control bar, scale in 1/16 steps (PPA precision) */
+    float sx = (float)W / w, sy = (float)(H - CAP_H - bar) / h;
+    float s = sx < sy ? sx : sy;
+    s = (float)(int)(s * 16.0f) / 16.0f;
+    if (s <= 0) {
+        return;
+    }
+    int dw = (int)(w * s), dh = (int)(h * s);
+    int dx = (W - dw) / 2, dy = CAP_H + (H - CAP_H - bar - dh) / 2;
+    if (!gfx_blit_ppa(rgb565, w, h, dx, dy, s)) {
+        gfx_blit_scaled(rgb565, w, h, dx, dy, dw, dh);   /* slow CPU fallback */
+        gfx_flush();
+    }
 }
