@@ -57,6 +57,17 @@ typedef struct {
     bool instant;        /* runs at once in the UI task, also while another action runs */
 } post_action_t;
 
+/* One slider per item (e.g. backlight): get/set run in the UI task and must be quick. */
+typedef int (*post_slider_get_fn)(void);
+typedef void (*post_slider_set_fn)(int value);
+
+typedef struct {
+    char label[16];
+    int min, max;
+    post_slider_get_fn get;      /* NULL = no slider */
+    post_slider_set_fn set;
+} post_slider_t;
+
 typedef struct {
     char group[12];
     char name[24];
@@ -68,6 +79,7 @@ typedef struct {
     post_live_fn live;
     uint8_t nactions;
     post_action_t actions[POST_MAX_ACTIONS];
+    post_slider_t slider;
 } post_item_t;
 
 const char *post_status_str(post_status_t s);
@@ -117,6 +129,11 @@ void post_action_add(int idx, const char *label, post_action_fn fn);
  */
 void post_action_add_instant(int idx, const char *label, post_action_fn fn);
 bool post_action_is_instant(int idx, int k);
+/**
+ * Give an item a slider (min..max), drawn above its buttons. Dragging calls set()
+ * in the UI task for every new value; get() supplies the value to show.
+ */
+void post_slider_set(int idx, const char *label, int min, int max, post_slider_get_fn get, post_slider_set_fn set);
 /** Run instant action k of item idx in the caller's task. */
 void post_action_run_instant(int idx, int k);
 /** Start action k of item idx. Only one action runs at a time; false if busy/invalid. */

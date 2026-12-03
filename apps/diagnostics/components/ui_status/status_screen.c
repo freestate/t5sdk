@@ -40,6 +40,7 @@ static const char *TAG = "ui.status";
 #define IDLE_TIMEOUT_US   (60LL * 1000 * 1000)
 #define TARGET_NONE       (-1)
 #define TARGET_BACK       (-2)
+#define TARGET_SLIDER     (-3)
 #define TARGET_ACTION(k)  (-10 - (k))
 #define IS_ACTION(t)      ((t) <= -10 && (t) > -10 - POST_MAX_ACTIONS)
 
@@ -167,6 +168,8 @@ static struct {
     rect_t back;
     rect_t actions[POST_MAX_ACTIONS];
     int nactions;
+    rect_t slider;            /* whole slider row (touch area); w = 0: none */
+    int track_x, track_w;     /* the bar inside it */
     int drawn_busy_item, drawn_busy_k;   /* action state when the item was drawn */
 } s_ui = { .view = VIEW_OVERVIEW, .pressed = TARGET_NONE };
 
@@ -399,6 +402,55 @@ static void draw_fact(int f, const post_fact_t *fa)
 }
 
 
+/* slider row: "Label  70 %" on the left, bar with knob on the right; redrawn on its own while dragging */
+#define SLIDER_H 96
+static void draw_slider(void)
+{
+    const rect_t r = s_ui.slider;
+    const post_slider_t *sl = &s_item.slider;
+    if (!r.w || !sl->get) {
+        return;
+    }
+    int v = sl->get();
+    v = v < sl->min ? sl->min : v > sl->max ? sl->max : v;
+    const bool on = s_ui.pressed == TARGET_SLIDER;
+    gfx_fill_rect(r.x, r.y, r.w, r.h, on ? C_TILE_ON : C_HDR);
+    ui_frame(r.x, r.y, r.w, r.h, 3, C_DIM);
+    char txt[32];
+    snprintf(txt, sizeof(txt), "%s %3d %%", sl->label, v);
+    const int tw = gfx_text_width(4, txt);
+    gfx_text(r.x + 24, r.y + (r.h - 28) / 2, 4, C_TEXT, txt);
+    const int pad = 36, knob = 20, bar_h = 16;
+    s_ui.track_x = r.x + 24 + tw + pad + knob;
+    s_ui.track_w = r.x + r.w - 24 - knob - s_ui.track_x;
+    if (s_ui.track_w < 40) {                   /* too narrow (portrait): bar below the text is not worth it */
+        s_ui.track_w = 0;
+        return;
+    }
+    const int by = r.y + (r.h - bar_h) / 2;
+    const int fill = (int)((int64_t)(v - sl->min) * s_ui.track_w / (sl->max - sl->min));
+    gfx_fill_rect(s_ui.track_x, by, s_ui.track_w, bar_h, C_ROW);
+    gfx_fill_rect(s_ui.track_x, by, fill, bar_h, C_ACCENT);
+    gfx_fill_rect(s_ui.track_x + fill - knob, r.y + 18, 2 * knob, r.h - 36, C_TEXT);
+}
+
+/* finger at logical x on the slider: new value -> set() -> redraw only the row */
+static void slider_drag(int x)
+{
+    const post_slider_t *sl = &s_item.slider;
+    if (!sl->get || s_ui.track_w <= 0) {
+        return;
+    }
+    int rel = x - s_ui.track_x;
+    rel = rel < 0 ? 0 : rel > s_ui.track_w ? s_ui.track_w : rel;
+    const int v = sl->min + (int)(((int64_t)rel * (sl->max - sl->min) + s_ui.track_w / 2) / s_ui.track_w);
+    if (v != sl->get()) {
+        sl->set(v);
+    }
+    draw_slider();
+    gfx_flush();
+}
+
 static void draw_item(void)
 {
     const int W = gfx_w();
@@ -451,6 +503,13 @@ static void draw_item(void)
                      running ? C_BLACK : blocked ? C_DIM : C_TEXT, txt);
         }
     }
+    /* slider (if any) above the buttons */
+    s_ui.slider = (rect_t){ 0 };
+    if (s_item.slider.get) {
+        bottom -= SLIDER_H + gap;
+        s_ui.slider = (rect_t){ gap, bottom + gap, W - 2 * gap, SLIDER_H };
+        draw_slider();
+    }
     const int avail = bottom - y0;
     int rows_fit = avail / 56;                 /* comfortable row height */
     int cols = (n + rows_fit - 1) / rows_fit;
@@ -502,6 +561,7 @@ static void ui_status_render_locked(void)
     gfx_fill_rect(0, 0, gfx_w(), gfx_h(), C_BG);
     s_ui.ntiles = 0;
     s_ui.nactions = 0;
+    s_ui.slider = (rect_t){ 0 };
     s_ui.back = (rect_t){ 0 };
 
     int g = s_ui.view == VIEW_OVERVIEW ? -1 : group_index(s_ui.group);
@@ -537,6 +597,9 @@ static int hit(int x, int y)
     if (s_ui.view != VIEW_OVERVIEW && in(&s_ui.back, x, y)) {
         return TARGET_BACK;
     }
+    if (in(&s_ui.slider, x, y)) {
+        return TARGET_SLIDER;
+    }
     for (int k = 0; k < s_ui.nactions; k++) {
         if (in(&s_ui.actions[k], x, y)) {
             bool ok = post_action_is_instant(s_ui.item, k) || !post_action_busy(NULL, NULL);
@@ -571,6 +634,12 @@ static void ui_status_touch_locked(bool pressed, int nx, int ny)
         s_ui.last_touch_us = esp_timer_get_time();
         int x, y;
         gfx_from_native(nx, ny, &x, &y);
+        if (s_ui.pressed == TARGET_SLIDER ||                     /* dragging: follow the finger anywhere */
+            (s_ui.pressed == TARGET_NONE && hit(x, y) == TARGET_SLIDER)) {
+            s_ui.pressed = TARGET_SLIDER;
+            slider_drag(x);
+            return;
+        }
         int t = hit(x, y);
         if (t != s_ui.pressed) {          /* press feedback / slid off the target */
             s_ui.pressed = t;
@@ -583,6 +652,11 @@ static void ui_status_touch_locked(bool pressed, int nx, int ny)
         return;
     }
     s_ui.pressed = TARGET_NONE;
+    if (t == TARGET_SLIDER) {                 /* released: row back to normal colour */
+        draw_slider();
+        gfx_flush();
+        return;
+    }
     if (IS_ACTION(t)) {
         int k = -10 - t;
         ESP_LOGI(TAG, "action %d on item %d", k, s_ui.item);

@@ -63,7 +63,7 @@ Bus scan at 400 kHz found: `0x10 0x28 0x32 0x36 0x40 0x41 0x43 0x44 0x55 0x68`.
 
 * **LCD (ST7121 — 720×1280 native, used as 1280×720 landscape, MIPI-DSI)** — ✅
   * 2 data lanes @ 965 Mbps, DPI 70 MHz, D-PHY supply LDO_VO3 2.5 V (timings from Espressif BSP v1.3.4) — ✅ image shown
-  * Backlight (`LEDA`): `G22` (LEDC PWM) — ✅
+  * Backlight (`LEDA`): `G22` (LEDC PWM, 5 kHz, 13-bit) — ✅. ⚠️ Dimming range is limited: below ~20 % duty the backlight gets no darker (tested at 5 kHz, 1 kHz and 200 Hz: same minimum; 200 Hz flickers). `display_backlight()` maps 1–100 % linearly onto 20–100 % duty
   * Orientation: landscape needs a **180° rotation** relative to t5sdk's initial mapping (`CONFIG_DISPLAY_LANDSCAPE_ROT180=y`, display component) — ✅; portrait (Tab5 turned 90° CCW) — ✅
 
 * **Camera (MIPI-CSI 24P)** — ✅ 1-lane RAW8 1280×720 → ISP → RGB565 live view, ~15 fps on screen. Custom IPA tuning (AWB off, manual white balance stored in NVS). XCLK not needed (G36 experiment unused)

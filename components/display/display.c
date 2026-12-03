@@ -58,11 +58,19 @@ void display_flip(uint16_t *buf)
     }
 }
 
+/* 13-bit PWM at 5 kHz (LEDC limit at 80 MHz: ~13.9 bits) for fine steps at the dark end */
+#define BL_BITS   LEDC_TIMER_13_BIT
+#define BL_MAX    ((1u << 13) - 1)
+/* The Tab5's backlight driver does not get darker below ~20 % duty (tested 2026-12-03 at
+ * 5 kHz, 1 kHz and 200 Hz: same minimum everywhere, 200 Hz flickers). So 1 % maps to that
+ * minimum and the slider spreads linearly over the range that does change. */
+#define BL_FLOOR  (BL_MAX / 5u)
+
 static esp_err_t backlight_init(void)
 {
     const ledc_timer_config_t t = {
         .speed_mode = LEDC_LOW_SPEED_MODE,
-        .duty_resolution = LEDC_TIMER_10_BIT,
+        .duty_resolution = BL_BITS,
         .timer_num = BL_LEDC_TIMER,
         .freq_hz = 5000,
         .clk_cfg = LEDC_AUTO_CLK,
@@ -82,9 +90,15 @@ void display_backlight(int pct)
 {
     pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
     s_info.backlight_pct = pct;
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, BL_LEDC_CH, (1023 * pct) / 100);
+    /* duty = floor + (max - floor) * (pct - 1) / 99: 1 % is the darkest the hardware shows,
+     * every step changes the brightness; 0 switches the backlight off */
+    uint32_t duty = 0;
+    if (pct > 0) {
+        duty = BL_FLOOR + (BL_MAX - BL_FLOOR) * (uint32_t)(pct - 1) / 99u;
+    }
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, BL_LEDC_CH, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, BL_LEDC_CH);
-    ESP_LOGI(TAG, "backlight G%d -> %d%%", TAB5_LCD_BACKLIGHT, pct);
+    ESP_LOGD(TAG, "backlight G%d -> %d%%", TAB5_LCD_BACKLIGHT, pct);
 }
 
 static void cleanup(void)

@@ -81,16 +81,10 @@ static void board_bringup(void *arg)
     post_duration(panel, ms_since(t0));
 }
 
-/* ---- Display > Panel: backlight -/+ (10 % steps, never below 10 %), stored in NVS ---- */
-#define BL_STEP 10
-#define BL_MIN  10
+/* ---- Display > Panel: backlight slider 1..100 %, stored in NVS ---- */
+#define BL_MIN  1
+#define BL_BOOT_MIN 10
 static volatile bool s_bl_save_queued;
-
-static void show_backlight(int it)
-{
-    const display_info_t *d = display_info();
-    post_fact_live(it, "Backlight", "G22 LEDC PWM, %d %%", d ? d->backlight_pct : 0);
-}
 
 static void save_backlight(void *arg)
 {
@@ -105,22 +99,20 @@ static void save_backlight(void *arg)
     }
 }
 
-static void backlight_step(int it, int delta)
+static int bl_get(void)
 {
     const display_info_t *d = display_info();
-    if (!d) {
-        return;
-    }
-    int pct = d->backlight_pct + delta;
-    display_backlight(pct < BL_MIN ? BL_MIN : pct > 100 ? 100 : pct);
-    show_backlight(it);
+    return d ? d->backlight_pct : 0;
+}
+
+/* UI task, for every new slider value: PWM at once, NVS write deferred (one per drag burst) */
+static void bl_set(int pct)
+{
+    display_backlight(pct);
     if (!s_bl_save_queued) {
         s_bl_save_queued = post_defer(save_backlight, NULL);
     }
 }
-
-static void act_bl_down(int it) { backlight_step(it, -BL_STEP); }
-static void act_bl_up(int it)   { backlight_step(it, +BL_STEP); }
 
 static void restore_backlight(void)
 {
@@ -128,7 +120,7 @@ static void restore_backlight(void)
     uint8_t v;
     if (nvs_open("display", NVS_READONLY, &h) == ESP_OK) {
         if (nvs_get_u8(h, "bl", &v) == ESP_OK && v >= BL_MIN && v <= 100) {
-            display_backlight(v);
+            display_backlight(v < BL_BOOT_MIN ? BL_BOOT_MIN : v);   /* never boot into a near-black screen */
         }
         nvs_close(h);
     }
@@ -149,9 +141,8 @@ static void display_bringup(void *arg)
         post_fact(panel, "Pixel clock", "%d MHz, RGB565", d->dpi_mhz);
         post_fact(panel, "D-PHY supply", "LDO_VO3 2.5 V");
         restore_backlight();
-        show_backlight(panel);
-        post_action_add_instant(panel, "Bright -", act_bl_down);
-        post_action_add_instant(panel, "Bright +", act_bl_up);
+        post_fact(panel, "Backlight", "G22 LEDC PWM, slider below");
+        post_slider_set(panel, "Backlight", BL_MIN, 100, bl_get, bl_set);
         post_fact(panel, "Init sequence", "BSP v1.3.4 ST7121 table");
         post_fact(panel, "Framebuffer", "%d x %u KB in PSRAM", d->num_fbs, (unsigned)(d->fb_bytes >> 10));
     }

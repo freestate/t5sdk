@@ -32,6 +32,9 @@ esp_err_t display_init(void);
 const display_info_t *display_info(void);
 /** Show `buf` (one of the frame buffers), return once the previous one is no longer scanned out. */
 void display_flip(uint16_t *buf);
+/** Backlight 1..100 % across the range the panel can show: the Tab5's backlight driver does not
+ *  get darker below ~20 % PWM duty, so 1 % = that minimum (still clearly lit), 100 % = full, on a
+ *  linear in between (13-bit PWM, 5 kHz). 0 switches the backlight off. */
 void display_backlight(int percent);
 
 /* ---- orientation ----------------------------------------------------------

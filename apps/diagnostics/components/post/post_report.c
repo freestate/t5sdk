@@ -340,6 +340,22 @@ void post_action_add_instant(int idx, const char *label, post_action_fn fn)
     action_add(idx, label, fn, true);
 }
 
+void post_slider_set(int idx, const char *label, int min, int max, post_slider_get_fn get, post_slider_set_fn set)
+{
+    if (!idx_ok(idx) || !get || !set || max <= min) {
+        return;
+    }
+    lock();
+    post_slider_t *s = &s_items[idx].slider;
+    strlcpy(s->label, label, sizeof(s->label));
+    s->min = min;
+    s->max = max;
+    s->get = get;
+    s->set = set;
+    s_gen++;
+    unlock();
+}
+
 bool post_action_is_instant(int idx, int k)
 {
     return idx_ok(idx) && k >= 0 && k < s_items[idx].nactions && s_items[idx].actions[k].instant;
