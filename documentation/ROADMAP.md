@@ -11,7 +11,7 @@ The self-test stays a separate app (`apps/diagnostics`), not part of the SDK.
 What it offers over the Espressif `m5stack_tab5` BSP and M5Stack's own libraries
 (their current state should be re-checked before the first release):
 
-- Hardware traps already solved and documented (see the root README and [HARDWARE.md](HARDWARE.md)):
+- Hardware traps already solved and documented ([HARDWARE_TRAPS.md](HARDWARE_TRAPS.md)):
   C6 reset polarity, SDIO D3 back-powering the unpowered C6, expander state surviving
   reboots, I2C bus recovery (and the IDF driver crash it can cause), keyboard protocol,
   camera colour tuning, rail and reset ownership.
