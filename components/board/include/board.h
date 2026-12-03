@@ -4,6 +4,10 @@
  * All functions are bounded in time: every I2C access uses
  * CONFIG_TAB5_I2C_XFER_TIMEOUT_MS, and no function waits on hardware
  * without a deadline.
+ *
+ * The IO expanders are private to this component: rails and reset lines are
+ * switched through board_rail_set() / board_reset_line(), everything else is
+ * read-only (board_iox_snapshot()).
  */
 #pragma once
 
@@ -14,7 +18,6 @@
 #include "esp_err.h"
 #include "driver/i2c_master.h"
 #include "board_pins.h"
-#include "pi4ioe5v6408.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,34 +41,133 @@ esp_err_t board_i2c_read_reg16(uint8_t addr, uint16_t reg, uint8_t *buf, size_t 
 
 /** Clock out up to 9 SCL pulses + STOP if SDA is held low. Returns true if the bus is idle afterwards. */
 bool board_i2c_bus_recover(gpio_num_t sda, gpio_num_t scl);
-
-/* ---- IO expanders / power sequencing ------------------------------------ */
-
-/** Probe both PI4IOE5V6408 expanders. Missing expanders are reported, not fatal. */
-esp_err_t board_power_init(void);
-pi4ioe_t *board_iox1(void);   /* 0x43 */
-pi4ioe_t *board_iox2(void);   /* 0x44 */
-
-/**
- * Reset the ST7121 panel (and its TDDI touch) through IOX1:
- *   LCD_RST (P4) and TP_RST (P5) driven low for CONFIG_TAB5_LCD_RST_LOW_MS,
- *   then LCD_RST released to INPUT + PULL-UP (never actively driven high),
- *   TP_RST driven high, followed by CONFIG_TAB5_LCD_RST_SETTLE_MS.
- */
-esp_err_t board_lcd_reset(void);
-
-/** Schematic name of an expander pin (chip 1 = 0x43, 2 = 0x44), "?" if unknown. */
-const char *board_iox_pin_name(int chip, int pin);
 /** True if the last bus recovery at init had to clock out a stuck slave. */
 bool board_i2c_was_recovered(void);
 
-/* ---- RX8130CE RTC (stores UTC) ------------------------------------------ */
-/** ESP_ERR_INVALID_STATE if the RTC holds no valid time (never set). */
-esp_err_t board_rtc_get_utc(struct tm *t);
-esp_err_t board_rtc_set_utc(const struct tm *t);
+/*
+ * Runtime recovery: a transaction that times out, or fails while SDA/SCL are
+ * held low, triggers i2c_master_bus_reset() (9 SCL clocks + STOP + controller
+ * reset), at most once per CONFIG_TAB5_I2C_RECOVER_MIN_MS.
+ */
+/** Failed transactions to `addr` since boot. */
+uint32_t board_i2c_errors(uint8_t addr);
+/** Runtime bus recoveries since boot. */
+uint32_t board_i2c_recoveries(void);
+/** Force a bus recovery now (test action). */
+esp_err_t board_i2c_recover_now(void);
 
-/** Drive WLAN_PWR_EN (IOX2 P0) for the ESP32-C6. */
-esp_err_t board_wlan_power(bool on);
+/* ---- IO expanders (read-only view) ------------------------------------- */
+
+/** Probe both PI4IOE5V6408 expanders and put every output this firmware owns
+ *  into its safe boot state (see board_power.c). Missing expanders are reported, not fatal. */
+esp_err_t board_power_init(void);
+/** chip 1 = 0x43, chip 2 = 0x44. */
+bool board_iox_present(int chip);
+/** ID/control register as read at init (bits [7:5] manufacturer, [4:2] FW rev). */
+uint8_t board_iox_id(int chip);
+/** True if the ID register carries the PI4IOE5V6408 manufacturer code. */
+bool board_iox_id_ok(uint8_t id);
+
+typedef struct {
+    bool ok;
+    uint8_t dir, out, hiz, pen, psel, in;
+} board_iox_regs_t;
+
+/** Read all pin registers of one expander. */
+esp_err_t board_iox_snapshot(int chip, board_iox_regs_t *r);
+/** Pin is actively driven (output, not hi-Z). */
+static inline bool board_iox_driven(const board_iox_regs_t *r, int p)
+{
+    return ((r->dir >> p) & 1) && !((r->hiz >> p) & 1);
+}
+/** Driven output -> its latch; input / hi-Z -> the pin level. */
+static inline int board_iox_level(const board_iox_regs_t *r, int p)
+{
+    return board_iox_driven(r, p) ? (r->out >> p) & 1 : (r->in >> p) & 1;
+}
+/** Schematic name of an expander pin (chip 1 = 0x43, 2 = 0x44), "?" if unknown. */
+const char *board_iox_pin_name(int chip, int pin);
+
+/* ---- Rails (enables on the expanders), shared by owners ------------------ */
+
+typedef enum {
+    BOARD_RAIL_SPK = 0,     /* SPK_EN     0x43 P1, NS4150B speaker amp      */
+    BOARD_RAIL_EXT5V,       /* EXT5V_EN   0x43 P2, Grove / M5-Bus 5 V       */
+    BOARD_RAIL_USB5V,       /* USB5V_EN   0x44 P3, USB-A VBUS               */
+    BOARD_RAIL_WLAN,        /* WLAN_PWR_EN 0x44 P0, ESP32-C6 supply         */
+    BOARD_RAIL_N,
+} board_rail_t;
+
+/**
+ * Request (on) or release (off) a rail for `owner` (a short static string).
+ * The rail is physically on while at least one owner holds it. Requests are
+ * idempotent per owner. A rail is never switched off while another owner holds it.
+ */
+esp_err_t board_rail_set(board_rail_t rail, const char *owner, bool on);
+/** Number of owners holding the rail. */
+int board_rail_users(board_rail_t rail);
+const char *board_rail_name(board_rail_t rail);
+
+/* ---- Reset lines -------------------------------------------------------- */
+
+typedef enum {
+    BOARD_RST_LCD = 0,      /* LCD_RST 0x43 P4: asserted = driven low, released = input + pull-up */
+    BOARD_RST_TP,           /* TP_RST  0x43 P5 */
+    BOARD_RST_CAM,          /* CAM_RST 0x43 P6 */
+    BOARD_RST_N,
+} board_reset_t;
+
+esp_err_t board_reset_line(board_reset_t line, bool asserted);
+/** Last state set by this firmware (CAM_RST starts asserted: safe state). */
+bool board_reset_asserted(board_reset_t line);
+
+/**
+ * Reset the ST7121 panel (and its TDDI touch):
+ *   LCD_RST and TP_RST asserted for CONFIG_TAB5_LCD_RST_LOW_MS,
+ *   then LCD_RST released to INPUT + PULL-UP (never actively driven high),
+ *   TP_RST released, followed by CONFIG_TAB5_LCD_RST_SETTLE_MS.
+ */
+esp_err_t board_lcd_reset(void);
+
+/* ---- ESP32-C6 co-processor -------------------------------------------- */
+
+/**
+ * Power the C6 in the safe order: RESET (G15) low -> WLAN_PWR_EN on -> settle ->
+ * SDIO pull-ups. RESET stays low (esp_hosted takes it over). Idempotent.
+ */
+esp_err_t board_c6_power_on(void);
+bool board_c6_powered(void);
+/** Release RESET (G15) high: only without esp_hosted, which owns RESET otherwise. */
+esp_err_t board_c6_release_reset(void);
+
+/* ---- INA226 power monitor (0x41, battery side, 5 mOhm shunt) ------------ */
+
+typedef struct {
+    int bus_mv;             /* bus voltage, mV */
+    int32_t shunt_uv;       /* shunt voltage, uV (signed) */
+    int32_t current_ma;     /* shunt_uv / R_shunt, mA (signed) */
+} board_power_reading_t;
+
+/** Configure averaging / conversion time (idempotent). */
+esp_err_t board_ina226_init(void);
+esp_err_t board_ina226_read(board_power_reading_t *r);
+/** Manufacturer (0x5449 "TI") and die ID (0x2260). */
+esp_err_t board_ina226_id(uint16_t *mfr, uint16_t *die);
+
+/* ---- RX8130CE RTC (stores UTC) ------------------------------------------ */
+
+typedef struct {
+    uint8_t raw[7];         /* 0x10..0x16 BCD: sec min hour wday(one-hot) day month year */
+    uint8_t flags;          /* 0x1D */
+    bool vlf;               /* voltage-low flag: backup power was lost, time invalid */
+    bool bcd_valid;         /* registers hold a plausible BCD date */
+} board_rtc_status_t;
+
+esp_err_t board_rtc_status(board_rtc_status_t *st);
+/** ESP_ERR_INVALID_STATE if the RTC holds no valid time (never set, or VLF set). */
+esp_err_t board_rtc_get_utc(struct tm *t);
+/** Writes the time and clears VLF. */
+esp_err_t board_rtc_set_utc(const struct tm *t);
 
 #ifdef __cplusplus
 }

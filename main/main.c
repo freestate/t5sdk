@@ -20,6 +20,7 @@
 #include "imu.h"
 #include "touch.h"
 #include "tests.h"
+#include "debug_console.h"
 #include "nvs_flash.h"
 #include <stdlib.h>
 #include <sys/time.h>
@@ -54,11 +55,17 @@ static void board_bringup(void *arg)
     t0 = esp_timer_get_time();
     e = board_power_init();
     int iox = post_item("Board", "IO expanders");
-    post_check(iox, board_iox1()->present ? POST_OK : POST_FAIL, "0x43 init", "%s",
-               board_iox1()->present ? "present" : "MISSING");
-    post_check(iox, board_iox2()->present ? POST_OK : POST_FAIL, "0x44 init", "%s",
-               board_iox2()->present ? "present" : "MISSING");
+    post_check(iox, board_iox_present(1) ? POST_OK : POST_FAIL, "0x43 init", "%s",
+               board_iox_present(1) ? "present" : "MISSING");
+    post_check(iox, board_iox_present(2) ? POST_OK : POST_FAIL, "0x44 init", "%s",
+               board_iox_present(2) ? "present" : "MISSING");
+    post_check(iox, e == ESP_OK ? POST_OK : POST_WARN, "Safe state", "%s",
+               e == ESP_OK ? "owned outputs set" : esp_err_to_name(e));
     post_duration(iox, ms_since(t0));
+
+    /* ESP32-C6 power-up as early as possible: esp_hosted has already set up
+     * the SDIO host (constructor), the C6 must not stay unpowered for long */
+    board_c6_power_on();
 
     /* the panel reset belongs to the display, even though it runs over the expander */
     t0 = esp_timer_get_time();
@@ -197,6 +204,7 @@ void app_main(void)
         vTaskDelay(pdMS_TO_TICKS(20));
 
         ui_status_dialog_tick();               /* hardware keyboard -> open text field */
+        debug_console_poll();
 
         touch_point_t tp;
         if (touch_ready() && touch_read(&tp) == ESP_OK) {

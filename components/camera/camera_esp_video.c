@@ -123,7 +123,7 @@ esp_err_t camera_init(void)
     }
 #endif
     /* CAM_RST (E1.P6) high = sensor out of reset (BSP: feature CAMERA on, wait 100 ms) */
-    ESP_RETURN_ON_ERROR(pi4ioe_set_output(board_iox1(), IOX1_P_CAM_RST, 1), TAG, "CAM_RST");
+    ESP_RETURN_ON_ERROR(board_reset_line(BOARD_RST_CAM, false), TAG, "CAM_RST");
     vTaskDelay(pdMS_TO_TICKS(100));
 
     static const esp_video_init_csi_config_t csi = {

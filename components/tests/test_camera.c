@@ -13,6 +13,7 @@
 #include "tests.h"
 #include "post_report.h"
 #include "camera.h"
+#include "board.h"
 #include "ui_status.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -213,6 +214,12 @@ void test_camera_init(void *arg)
         post_add(G, N, POST_FAIL, (uint32_t)((esp_timer_get_time() - t0) / 1000), "camera init failed");
         return;
     }
+    /* the I2C census ran while CAM_RST was asserted: check the sensor's ACK here */
+    esp_err_t ack = board_i2c_probe(TAB5_ADDR_CAMERA);
+    post_check(it, ack == ESP_OK ? POST_OK : POST_WARN, "I2C 0x36", "%s",
+               ack == ESP_OK ? "ACK after CAM_RST release" : esp_err_to_name(ack));
+    post_check(it, camera_chip_id() == 0xEB52 ? POST_OK : POST_WARN, "Chip ID", "0x%04X (expect 0xEB52)",
+               camera_chip_id());
     post_fact(it, "Sensor", "%s (PID 0x%04X)", camera_sensor_name(), camera_chip_id());
     post_fact(it, "Sensor spec", "2 MP, 1600x1200 max (M5Stack)");
     post_fact(it, "Mode", "MIPI 1-lane RAW8 -> ISP -> RGB565");

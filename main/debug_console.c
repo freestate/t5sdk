@@ -1,0 +1,97 @@
+/*
+ * Development console on the USB-Serial-JTAG port (CONFIG_TM5OS_DEBUG_CONSOLE).
+ * Polls the RX FIFO directly (no driver, so the log output path is untouched).
+ *
+ *   items            list items with their actions
+ *   act <item> <k>   start action k of item (instant actions run at once)
+ *   tap <x> <y>      press + release at native panel coordinates
+ *   restart          esp_restart()
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "sdkconfig.h"
+#include "debug_console.h"
+
+#if CONFIG_TM5OS_DEBUG_CONSOLE
+#include "post_report.h"
+#include "ui_status.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "hal/usb_serial_jtag_ll.h"
+
+static const char *TAG = "console";
+static char s_line[64];
+static int s_len;
+static int s_tap_x = -1, s_tap_y = -1;
+
+static void run(char *cmd)
+{
+    char *argv[4] = {0};
+    int argc = 0;
+    for (char *t = strtok(cmd, " \t"); t && argc < 4; t = strtok(NULL, " \t")) {
+        argv[argc++] = t;
+    }
+    if (!argc) {
+        return;
+    }
+    if (!strcmp(argv[0], "items")) {
+        static post_item_t it;
+        for (size_t i = 0; post_get(i, &it) == 0; i++) {
+            char acts[96] = "";
+            int n = 0;
+            for (int k = 0; k < it.nactions; k++) {
+                n += snprintf(acts + n, sizeof(acts) - n, " [%d:%s%s]", k, it.actions[k].label,
+                              it.actions[k].instant ? "*" : "");
+                if (n >= (int)sizeof(acts)) {
+                    break;
+                }
+            }
+            ESP_LOGI(TAG, "%2u %-10s %-16s %-10s%s", (unsigned)i, it.group, it.name, post_status_str(it.status), acts);
+        }
+    } else if (!strcmp(argv[0], "act") && argc == 3) {
+        int i = atoi(argv[1]), k = atoi(argv[2]);
+        if (post_action_is_instant(i, k)) {
+            post_action_run_instant(i, k);
+            ESP_LOGI(TAG, "instant action %d/%d done", i, k);
+        } else {
+            ESP_LOGI(TAG, "action %d/%d: %s", i, k, post_action_start(i, k) ? "started" : "REFUSED (busy/invalid)");
+        }
+    } else if (!strcmp(argv[0], "tap") && argc == 3) {
+        s_tap_x = atoi(argv[1]);
+        s_tap_y = atoi(argv[2]);
+        ui_status_touch(true, s_tap_x, s_tap_y);
+        ESP_LOGI(TAG, "tap %d,%d", s_tap_x, s_tap_y);
+    } else if (!strcmp(argv[0], "restart")) {
+        ESP_LOGW(TAG, "restart requested");
+        esp_restart();
+    } else {
+        ESP_LOGW(TAG, "commands: items | act <item> <k> | tap <x> <y> | restart");
+    }
+}
+
+void debug_console_poll(void)
+{
+    if (s_tap_x >= 0) {                 /* release one poll (~20 ms) after the press */
+        ui_status_touch(false, s_tap_x, s_tap_y);
+        s_tap_x = -1;
+    }
+    uint8_t b[32];
+    while (usb_serial_jtag_ll_rxfifo_data_available()) {
+        int n = usb_serial_jtag_ll_read_rxfifo(b, sizeof(b));
+        for (int i = 0; i < n; i++) {
+            if (b[i] == '\n' || b[i] == '\r') {
+                s_line[s_len] = 0;
+                if (s_len) {
+                    run(s_line);
+                }
+                s_len = 0;
+            } else if (s_len < (int)sizeof(s_line) - 1) {
+                s_line[s_len++] = (char)b[i];
+            }
+        }
+    }
+}
+#else
+void debug_console_poll(void) {}
+#endif

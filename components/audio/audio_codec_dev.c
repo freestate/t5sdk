@@ -36,7 +36,7 @@ int audio_sample_rate(void)
 
 esp_err_t audio_speaker_enable(bool on)
 {
-    return pi4ioe_set_output(board_iox1(), IOX1_P_SPK_EN, on);
+    return board_rail_set(BOARD_RAIL_SPK, "audio", on);
 }
 
 esp_err_t audio_init(void)

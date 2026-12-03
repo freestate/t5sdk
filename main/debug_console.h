@@ -1,0 +1,3 @@
+#pragma once
+/** Poll the development console (~50 Hz from the main loop). No-op unless CONFIG_TM5OS_DEBUG_CONSOLE. */
+void debug_console_poll(void);

@@ -24,40 +24,43 @@ typedef post_status_t (*id_fn)(uint8_t addr, int it);
 
 /* ---- per-chip identification -------------------------------------------- */
 
-/* PI4IOE5V6408: REG 0x01 [7:5] = 0b101 */
+/* PI4IOE5V6408: ID register as read by board_power_init(), [7:5] = 0b101 */
 static post_status_t id_pi4ioe(uint8_t addr, int it)
 {
-    uint8_t v;
     char label[20];
     snprintf(label, sizeof(label), "0x%02X ID", addr);
-    if (board_i2c_read_reg(addr, PI4IOE_REG_ID_CTRL, &v, 1) != ESP_OK) {
-        post_check(it, POST_WARN, label, "ACK, ID read failed");
+    const int chip = addr == TAB5_ADDR_IOX1 ? 1 : 2;
+    if (!board_iox_present(chip)) {
+        post_check(it, POST_WARN, label, "ACK, but init/ID failed");
         return POST_WARN;
     }
-    post_status_t st = (v >> 5) == PI4IOE_MFR_ID ? POST_OK : POST_WARN;
+    uint8_t v = board_iox_id(chip);
+    post_status_t st = board_iox_id_ok(v) ? POST_OK : POST_WARN;
     post_check(it, st, label, "0x%02X (mfr %u, fw %u)", v, v >> 5, (v >> 2) & 7);
     return st;
 }
 
-/* INA226: manufacturer 0xFE = 0x5449 ("TI"), die 0xFF = 0x2260; bus V 0x02 LSB 1.25 mV */
+/* INA226: manufacturer 0x5449 ("TI"), die 0x2260 */
 static post_status_t id_ina226(uint8_t addr, int it)
 {
-    uint8_t m[2], die[2], vb[2], sh[2];
-    if (board_i2c_read_reg(addr, 0xFE, m, 2) != ESP_OK || board_i2c_read_reg(addr, 0xFF, die, 2) != ESP_OK) {
+    (void)addr;
+    uint16_t mid, did;
+    if (board_ina226_id(&mid, &did) != ESP_OK) {
         post_check(it, POST_WARN, "INA226 ID", "ACK, ID read failed");
         return POST_WARN;
     }
-    uint16_t mid = (m[0] << 8) | m[1], did = (die[0] << 8) | die[1];
     post_status_t st = (mid == 0x5449 && did == 0x2260) ? POST_OK : POST_WARN;
     post_check(it, st, "INA226 ID", "mfr 0x%04X die 0x%04X", mid, did);
-    if (board_i2c_read_reg(addr, 0x02, vb, 2) == ESP_OK) {
-        int mv = (((vb[0] << 8) | vb[1]) * 125) / 100;
-        post_fact(it, "Bus voltage", "%d.%03d V", mv / 1000, mv % 1000);
+    if (board_ina226_init() != ESP_OK) {
+        post_check(it, POST_WARN, "INA226 config", "write failed");
     }
-    if (board_i2c_read_reg(addr, 0x01, sh, 2) == ESP_OK) {
-        long uv = ((int16_t)((sh[0] << 8) | sh[1]) * 25L) / 10;
-        post_fact(it, "Shunt voltage", "%ld uV", uv);
+    board_power_reading_t pr;
+    if (board_ina226_read(&pr) == ESP_OK) {
+        post_fact(it, "Bus voltage", "%d.%03d V", pr.bus_mv / 1000, pr.bus_mv % 1000);
+        post_fact(it, "Shunt voltage", "%ld uV", (long)pr.shunt_uv);
+        post_fact(it, "Current", "%ld mA (5 mOhm shunt)", (long)pr.current_ma);
     }
+    post_fact(it, "Senses", "battery side (2S pack)");
     return st;
 }
 
@@ -77,28 +80,21 @@ static post_status_t id_bmi270(uint8_t addr, int it)
 /* RX8130CE: time 0x10..0x16 (BCD), flag reg 0x1D bit1 = VLF */
 static post_status_t id_rx8130(uint8_t addr, int it)
 {
-    uint8_t t[7], flag;
-    if (board_i2c_read_reg(addr, 0x10, t, 7) != ESP_OK || board_i2c_read_reg(addr, 0x1D, &flag, 1) != ESP_OK) {
+    (void)addr;
+    board_rtc_status_t st;
+    if (board_rtc_status(&st) != ESP_OK) {
         post_check(it, POST_WARN, "Registers", "ACK, read failed");
         return POST_WARN;
     }
-    bool vlf = flag & 0x02;
-    bool bcd_ok = true;
-    for (int i = 0; i < 7; i++) {
-        if ((t[i] & 0x0F) > 9 || (t[i] >> 4) > 9) {
-            bcd_ok = false;
-        }
-    }
-    uint8_t mon = t[5] & 0x1F, day = t[4] & 0x3F;
-    if (mon < 0x01 || mon > 0x12 || day < 0x01 || day > 0x31) {
-        bcd_ok = false;
-    }
-    post_fact(it, "Raw time", "20%02X-%02X-%02X %02X:%02X:%02X", t[6], mon, day, t[2] & 0x3F, t[1] & 0x7F, t[0] & 0x7F);
-    post_check(it, vlf ? POST_WARN : POST_OK, "VLF flag", vlf ? "set: backup power was lost" : "clear");
+    const uint8_t *t = st.raw;
+    post_fact(it, "Raw time", "20%02X-%02X-%02X %02X:%02X:%02X", t[6], t[5] & 0x1F, t[4] & 0x3F, t[2] & 0x3F,
+              t[1] & 0x7F, t[0] & 0x7F);
+    post_check(it, st.vlf ? POST_WARN : POST_OK, "VLF flag", st.vlf ? "set: backup power was lost" : "clear");
     /* garbage time only means the RTC never had its time; the chip itself works.
-     * The time will be set via NTP once Wi-Fi over the ESP32-C6 is available. */
-    post_check(it, bcd_ok ? POST_OK : POST_WARN, "Time valid", bcd_ok ? "yes" : "no: never set (NTP pending)");
-    return (vlf || !bcd_ok) ? POST_WARN : POST_OK;
+     * The time is set via NTP once Wi-Fi over the ESP32-C6 is available. */
+    bool valid = st.bcd_valid && !st.vlf;
+    post_check(it, valid ? POST_OK : POST_WARN, "Time valid", valid ? "yes" : "no: not set (NTP pending)");
+    return valid ? POST_OK : POST_WARN;
 }
 
 /* ES8388: no ID register; read CONTROL1 (0x00) to prove the register path works */
@@ -206,6 +202,12 @@ void probe_i2c(void *arg)
         int it = post_item(k_devs[i].group, k_devs[i].item);
         char label[20];
         snprintf(label, sizeof(label), "0x%02X %s", k_devs[i].addr, k_devs[i].chip);
+        if (k_devs[i].addr == TAB5_ADDR_CAMERA && board_reset_asserted(BOARD_RST_CAM)) {
+            /* sensor held in reset (safe state) until camera init releases it */
+            post_fact(bus, label, "in reset (checked by camera init)");
+            post_summary(it, "%s @0x%02X, in reset", k_devs[i].chip, k_devs[i].addr);
+            continue;
+        }
         esp_err_t e = board_i2c_probe(k_devs[i].addr);
         if (e != ESP_OK) {
             post_check(bus, k_devs[i].missing, label, "no ACK (%s)", esp_err_to_name(e));
@@ -245,5 +247,6 @@ void probe_i2c(void *arg)
     post_fact(bus, "Scan", "%s", line);
     ESP_LOGI(TAG, "bus scan: %s", line);
     post_add("Board", "I2C bus", POST_OK, (uint32_t)((esp_timer_get_time() - t_bus) / 1000),
-             "%d/%d expected devices answer", ok, ok + missing);
+             "%d/%d expected devices answer%s", ok, ok + missing,
+             board_reset_asserted(BOARD_RST_CAM) ? " (camera in reset)" : "");
 }

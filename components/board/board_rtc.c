@@ -23,15 +23,34 @@ static int unbcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 
 static bool bcd_ok(uint8_t v) { return (v & 0x0F) <= 9 && (v >> 4) <= 9; }
 
-esp_err_t board_rtc_get_utc(struct tm *t)
+#define FLAG_VLF   0x02
+
+esp_err_t board_rtc_status(board_rtc_status_t *st)
 {
-    uint8_t r[7];
-    ESP_RETURN_ON_ERROR(board_i2c_read_reg(TAB5_ADDR_RX8130, REG_SEC, r, 7), TAG, "read");
+    memset(st, 0, sizeof(*st));
+    ESP_RETURN_ON_ERROR(board_i2c_read_reg(TAB5_ADDR_RX8130, REG_SEC, st->raw, 7), TAG, "time read");
+    ESP_RETURN_ON_ERROR(board_i2c_read_reg(TAB5_ADDR_RX8130, REG_FLAG, &st->flags, 1), TAG, "flag read");
+    st->vlf = st->flags & FLAG_VLF;
+    bool ok = true;
     for (int i = 0; i < 7; i++) {
-        if (i != 3 && !bcd_ok(r[i])) {
-            return ESP_ERR_INVALID_STATE;            /* never set */
+        if (i != 3 && !bcd_ok(st->raw[i])) {
+            ok = false;
         }
     }
+    uint8_t mon = st->raw[5] & 0x1F, day = st->raw[4] & 0x3F;
+    st->bcd_valid = ok && mon >= 0x01 && mon <= 0x12 && day >= 0x01 && day <= 0x31;
+    return ESP_OK;
+}
+
+esp_err_t board_rtc_get_utc(struct tm *t)
+{
+    board_rtc_status_t st;
+    ESP_RETURN_ON_ERROR(board_rtc_status(&st), TAG, "read");
+    if (st.vlf || !st.bcd_valid) {
+        ESP_LOGW(TAG, "no valid time (%s)", st.vlf ? "VLF set: backup power was lost" : "never set");
+        return ESP_ERR_INVALID_STATE;
+    }
+    const uint8_t *r = st.raw;
     memset(t, 0, sizeof(*t));
     t->tm_sec = unbcd(r[0] & 0x7F);
     t->tm_min = unbcd(r[1] & 0x7F);
@@ -43,9 +62,6 @@ esp_err_t board_rtc_get_utc(struct tm *t)
         if (r[3] & (1 << d)) {
             t->tm_wday = d;
         }
-    }
-    if (t->tm_mon < 0 || t->tm_mon > 11 || t->tm_mday < 1 || t->tm_mday > 31) {
-        return ESP_ERR_INVALID_STATE;
     }
     return ESP_OK;
 }

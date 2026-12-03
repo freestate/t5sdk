@@ -13,6 +13,20 @@ menu "Tab5 POST: board"
             Every I2C transaction is bounded by this timeout so that a
             stuck or absent device never stalls boot.
 
+    config TAB5_I2C_RECOVER_MIN_MS
+        int "Minimum interval between runtime I2C bus recoveries (ms)"
+        default 500
+        range 50 10000
+        help
+            A transaction that times out, or fails while SDA/SCL are held
+            low, triggers a bus recovery (9 SCL clocks + STOP + controller
+            reset). This limits how often that can happen.
+
+    config TAB5_C6_RAIL_SETTLE_MS
+        int "ESP32-C6 rail settle time after WLAN_PWR_EN (ms)"
+        default 50
+        range 5 1000
+
     config TAB5_LCD_RST_LOW_MS
         int "LCD_RST low pulse width (ms)"
         default 20

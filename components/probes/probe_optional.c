@@ -273,28 +273,22 @@ void probe_battery(void *arg)
     int64_t t0 = esp_timer_get_time();
 
     int vbus_mv = -1;
-    long shunt_uv = 0;
-    uint8_t b[2];
-    if (board_i2c_read_reg(TAB5_ADDR_INA226, 0x02, b, 2) == ESP_OK) {
-        vbus_mv = (((b[0] << 8) | b[1]) * 125) / 100;   /* LSB 1.25 mV */
-    }
-    if (board_i2c_read_reg(TAB5_ADDR_INA226, 0x01, b, 2) == ESP_OK) {
-        shunt_uv = ((int16_t)((b[0] << 8) | b[1]) * 25L) / 10;  /* LSB 2.5 uV */
+    board_power_reading_t pr = {0};
+    board_ina226_init();
+    if (board_ina226_read(&pr) == ESP_OK) {
+        vbus_mv = pr.bus_mv;
     }
 
     char chg[40] = "charge lines n/a";
-    pi4ioe_t *x2 = board_iox2();
-    if (x2->present) {
-        uint8_t in = 0, out = 0, dir = 0;
-        pi4ioe_read(x2, PI4IOE_REG_IN, &in);
-        pi4ioe_read(x2, PI4IOE_REG_OUT, &out);
-        pi4ioe_read(x2, PI4IOE_REG_DIR, &dir);
-        ESP_LOGI(TAG, "IOX2 IN=%02X OUT=%02X DIR=%02X", in, out, dir);
+    board_iox_regs_t x2;
+    bool x2ok = board_iox_snapshot(2, &x2) == ESP_OK;
+    if (x2ok) {
         /* CHG_STAT is an input -> IN register; CHG_EN / nCHG_QC_EN are outputs -> OUT latch */
-        snprintf(chg, sizeof(chg), "CHG_STAT=%d CHG_EN=%d nQC=%d",
-                 (in >> IOX2_P_CHG_STAT) & 1, (out >> IOX2_P_CHG_EN) & 1, (out >> IOX2_P_NCHG_QC_EN) & 1);
+        snprintf(chg, sizeof(chg), "CHG_STAT=%d CHG_EN=%d nQC=%d", (x2.in >> IOX2_P_CHG_STAT) & 1,
+                 (x2.out >> IOX2_P_CHG_EN) & 1, (x2.out >> IOX2_P_NCHG_QC_EN) & 1);
     }
-    ESP_LOGI(TAG, "INA226 Vbus=%d mV shunt=%ld uV; %s", vbus_mv, shunt_uv, chg);
+    ESP_LOGI(TAG, "INA226 Vbus=%d mV shunt=%ld uV current=%ld mA; %s", vbus_mv, (long)pr.shunt_uv,
+             (long)pr.current_ma, chg);
 
     int it = post_item(G, "Battery");
     post_fact(it, "Pack", "NP-F550, 2S Li-ion 7.4 V nominal");
@@ -306,19 +300,18 @@ void probe_battery(void *arg)
         if (vbus_mv >= CONFIG_POST_BATT_PRESENT_MV) {
             post_fact(it, "Charge (est.)", "~%d %% (voltage only, under load)", pct);
         }
-        post_fact(it, "Shunt", "%ld uV", shunt_uv);
+        post_fact(it, "Shunt", "%ld uV", (long)pr.shunt_uv);
+        post_fact(it, "Current", "%ld mA (sign unverified)", (long)pr.current_ma);
     }
-    if (x2->present) {
-        uint8_t in = 0, out = 0;
-        pi4ioe_read(x2, PI4IOE_REG_IN, &in);
-        pi4ioe_read(x2, PI4IOE_REG_OUT, &out);
+    if (x2ok) {
+        const uint8_t in = x2.in, out = x2.out;
         post_fact(it, "CHG_STAT (E2.P6)", "%s (meaning unmapped)", (in >> IOX2_P_CHG_STAT) & 1 ? "HIGH" : "LOW");
         post_fact(it, "CHG_EN (E2.P7)", "%s", (out >> IOX2_P_CHG_EN) & 1 ? "charging enabled" : "charging disabled");
         post_fact(it, "nCHG_QC_EN (E2.P5)", "%s", (out >> IOX2_P_NCHG_QC_EN) & 1 ? "QC off" : "QC on (active low)");
         post_fact(it, "Charger", "IP2326");
     }
 
-    if (vbus_mv < 0 && !x2->present) {
+    if (vbus_mv < 0 && !x2ok) {
         post_add(G, "Battery", POST_SKIPPED, ms_since(t0), "INA226 and 0x44 unavailable");
     } else if (vbus_mv < 0) {
         post_add(G, "Battery", POST_WARN, ms_since(t0), "INA226 unreadable; %s", chg);

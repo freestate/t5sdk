@@ -118,26 +118,19 @@ void probe_c6(void *arg)
     int64_t t0 = esp_timer_get_time();
     int it = post_item(ITEM_GROUP, ITEM_NAME);
 
-    /* RESET (G15) held low while the rail comes up */
-    gpio_config_t rst = {
-        .pin_bit_mask = BIT64(TAB5_C6_RESET),
-        .mode = GPIO_MODE_INPUT_OUTPUT,   /* input enabled for readback */
-    };
-    gpio_config(&rst);
-    gpio_set_level(TAB5_C6_RESET, 0);
-
-    esp_err_t e = board_wlan_power(true);
+    /* power-up sequence (RESET low -> WLAN_PWR_EN -> settle -> pull-ups) lives in
+     * board_c6_power_on(), called early in board bring-up; this only reports it */
+    esp_err_t e = board_c6_power_on();
     if (e != ESP_OK) {
         post_check(it, POST_FAIL, "Power", "WLAN_PWR_EN (E2.P0): %s", esp_err_to_name(e));
         post_check(it, POST_SKIPPED, "SDIO", "no power");
         post_add(ITEM_GROUP, ITEM_NAME, POST_FAIL, ms_since(t0), "cannot power the C6");
         return;
     }
-    uint8_t out = 0;
-    pi4ioe_read(board_iox2(), PI4IOE_REG_OUT, &out);
-    bool lvl = (out >> IOX2_P_WLAN_PWR_EN) & 1;
-    vTaskDelay(pdMS_TO_TICKS(50));
+    board_iox_regs_t x2;
+    bool lvl = board_iox_snapshot(2, &x2) == ESP_OK && board_iox_level(&x2, IOX2_P_WLAN_PWR_EN);
     post_check(it, lvl ? POST_OK : POST_FAIL, "Power", "WLAN_PWR_EN (E2.P0) latch %s", lvl ? "HIGH" : "LOW");
+    post_fact(it, "Sequence", "RST low, rail, %d ms, pull-ups", CONFIG_TAB5_C6_RAIL_SETTLE_MS);
 
 #if CONFIG_ESP_HOSTED_ENABLED
     /* esp_hosted owns RESET (G15) and the SDIO link (slot 1); the Wi-Fi item reports it */
@@ -147,17 +140,10 @@ void probe_c6(void *arg)
     return;
 #endif
     /* release reset and let the C6 boot */
-    gpio_set_level(TAB5_C6_RESET, 1);
-    ESP_LOGI(TAG, "RESET (G%d) released, waiting %d ms for C6 boot", TAB5_C6_RESET, CONFIG_POST_C6_BOOT_WAIT_MS);
+    board_c6_release_reset();
+    ESP_LOGI(TAG, "waiting %d ms for C6 boot", CONFIG_POST_C6_BOOT_WAIT_MS);
     vTaskDelay(pdMS_TO_TICKS(CONFIG_POST_C6_BOOT_WAIT_MS));
 
-    gpio_config_t io2 = {
-        .pin_bit_mask = BIT64(TAB5_C6_IO2),
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-    };
-    gpio_config(&io2);
     int rst_lvl = gpio_get_level(TAB5_C6_RESET);
     post_check(it, rst_lvl ? POST_OK : POST_FAIL, "RESET (G15)", "%s, held low during power-up",
                rst_lvl ? "released HIGH" : "stuck LOW");

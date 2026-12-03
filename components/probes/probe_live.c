@@ -41,8 +41,9 @@ static void live_psram(int it)
 
 static void live_rtc(int it)
 {
-    uint8_t t[7];
-    if (board_i2c_read_reg(TAB5_ADDR_RX8130, 0x10, t, 7) == ESP_OK) {
+    board_rtc_status_t st;
+    if (board_rtc_status(&st) == ESP_OK) {
+        const uint8_t *t = st.raw;
         post_fact_live(it, "Raw time", "20%02X-%02X-%02X %02X:%02X:%02X", t[6], t[5] & 0x1F, t[4] & 0x3F,
                        t[2] & 0x3F, t[1] & 0x7F, t[0] & 0x7F);
     }
@@ -63,22 +64,20 @@ static void live_imu(int it)
 
 static void live_battery(int it)
 {
-    uint8_t b[2];
-    if (board_i2c_read_reg(TAB5_ADDR_INA226, 0x02, b, 2) == ESP_OK) {
-        int mv = (((b[0] << 8) | b[1]) * 125) / 100;
-        post_fact_live(it, "Voltage", "%d.%03d V (INA226)", mv / 1000, mv % 1000);
-        if (mv >= CONFIG_POST_BATT_PRESENT_MV) {
-            int pct = (mv - 6000) * 100 / (8400 - 6000);
+    board_power_reading_t pr;
+    if (board_ina226_read(&pr) == ESP_OK) {
+        post_fact_live(it, "Voltage", "%d.%03d V (INA226)", pr.bus_mv / 1000, pr.bus_mv % 1000);
+        if (pr.bus_mv >= CONFIG_POST_BATT_PRESENT_MV) {
+            int pct = (pr.bus_mv - 6000) * 100 / (8400 - 6000);
             pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
             post_fact_live(it, "Charge (est.)", "~%d %% (voltage only, under load)", pct);
         }
+        post_fact_live(it, "Shunt", "%ld uV", (long)pr.shunt_uv);
+        post_fact_live(it, "Current", "%ld mA (sign unverified)", (long)pr.current_ma);
     }
-    if (board_i2c_read_reg(TAB5_ADDR_INA226, 0x01, b, 2) == ESP_OK) {
-        post_fact_live(it, "Shunt", "%ld uV", ((int16_t)((b[0] << 8) | b[1]) * 25L) / 10);
-    }
-    bool lvl;
-    if (board_iox2()->present && pi4ioe_get_level(board_iox2(), IOX2_P_CHG_STAT, &lvl) == ESP_OK) {
-        post_fact_live(it, "CHG_STAT (E2.P6)", "%s (meaning unmapped)", lvl ? "HIGH" : "LOW");
+    board_iox_regs_t x2;
+    if (board_iox_snapshot(2, &x2) == ESP_OK) {
+        post_fact_live(it, "CHG_STAT (E2.P6)", "%s (meaning unmapped)", (x2.in >> IOX2_P_CHG_STAT) & 1 ? "HIGH" : "LOW");
     }
 }
 
@@ -102,6 +101,43 @@ static void live_c6(int it)
     post_fact_live(it, "IO2 (G14)", "%s (live)", gpio_get_level(TAB5_C6_IO2) ? "HIGH" : "LOW");
 }
 
+/* I2C health: runtime recoveries and per-address failure counts */
+static const uint8_t k_i2c_addrs[] = { TAB5_ADDR_IOX1, TAB5_ADDR_IOX2, TAB5_ADDR_INA226, TAB5_ADDR_BMI270,
+                                       TAB5_ADDR_RX8130, TAB5_ADDR_ES8388, TAB5_ADDR_ES7210, TAB5_ADDR_TOUCH,
+                                       TAB5_ADDR_CAMERA };
+
+static void live_i2c(int it)
+{
+    post_fact_live(it, "Recoveries", "%lu at runtime", (unsigned long)board_i2c_recoveries());
+    char line[44];
+    int len = 0;
+    line[0] = 0;
+    for (size_t i = 0; i < sizeof(k_i2c_addrs); i++) {
+        uint32_t n = board_i2c_errors(k_i2c_addrs[i]);
+        if (n && len < (int)sizeof(line) - 12) {
+            len += snprintf(line + len, sizeof(line) - len, "%s%02X:%lu", len ? " " : "", k_i2c_addrs[i],
+                            (unsigned long)n);
+        }
+    }
+    post_fact_live(it, "Errors", "%s", len ? line : "none");
+}
+
+/* [Recover bus]: force a recovery, then every expected device must answer again */
+static void act_i2c_recover(int it)
+{
+    esp_err_t e = board_i2c_recover_now();
+    int ok = 0, n = 0;
+    for (size_t i = 0; i < sizeof(k_i2c_addrs); i++) {
+        if (k_i2c_addrs[i] == TAB5_ADDR_CAMERA && board_reset_asserted(BOARD_RST_CAM)) {
+            continue;
+        }
+        n++;
+        ok += board_i2c_probe(k_i2c_addrs[i]) == ESP_OK;
+    }
+    post_fact_live(it, "Recovery test", "%s, %d/%d answer after", esp_err_to_name(e), ok, n);
+    ESP_LOGI(TAG, "I2C recovery test: %s, %d/%d devices answer", esp_err_to_name(e), ok, n);
+}
+
 static void live_iox(int it)   { probe_board_live_pins(it); }
 static void live_power(int it) { probe_board_live_power(it); }
 
@@ -118,6 +154,7 @@ void probe_live_register(void)
         post_live_fn fn;
     } k[] = {
         { "Core",      "SoC",          live_soc },
+        { "Board",     "I2C bus",      live_i2c },
         { "Core",      "PSRAM",        live_psram },
         { "Board",     "IO expanders", live_iox },
         { "Board",     "Power rails",  live_power },
@@ -134,6 +171,11 @@ void probe_live_register(void)
             post_set_live(it, k[i].fn);
             k[i].fn(it);   /* create the live rows now, so opening the item needs no relayout */
         }
+    }
+    int bus = post_find("Board", "I2C bus");
+    if (bus >= 0) {
+        post_fact(bus, "Recovery test", "-");
+        post_action_add(bus, "Recover bus", act_i2c_recover);
     }
     ESP_LOGI(TAG, "live values registered");
 }

@@ -26,6 +26,7 @@
 #define TAB5_ADDR_CAMERA         0x36  /* SC2356 camera sensor (SCCB)         */
 
 /* ---- PI4IOE5V6408 #1 (0x43) pins ---------------------------------------- */
+#define IOX1_P_RF_SWITCH         0     /* antenna select, LOW = internal    */
 #define IOX1_P_SPK_EN            1
 #define IOX1_P_EXT5V_EN          2     /* [UD] */
 #define IOX1_P_LCD_RST           4     /* "E1.P4", BSP name: BSP_LCD_EN       */

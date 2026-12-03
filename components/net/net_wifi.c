@@ -13,8 +13,7 @@
 #include "esp_hosted.h"
 #include "nvs.h"
 #include "esp_netif_sntp.h"
-#include "board_pins.h"
-#include "driver/gpio.h"
+#include "board.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 
@@ -68,14 +67,8 @@ esp_err_t net_init(uint32_t timeout_ms)
     ESP_RETURN_ON_FALSE(e == ESP_OK || e == ESP_ERR_INVALID_STATE, e, TAG, "event loop");
     s_sta = esp_netif_create_default_wifi_sta();
 
-    /* esp_hosted configures the SDIO slot without internal pull-ups; the Tab5's
-     * C6 lines need them (our own SDIO probe only enumerated with pull-ups).
-     * The slot was set up in esp_hosted's constructor, so enable them now. */
-    static const gpio_num_t sdio_pull[] = { TAB5_C6_SDIO_CMD, TAB5_C6_SDIO_D0, TAB5_C6_SDIO_D1,
-                                            TAB5_C6_SDIO_D2, TAB5_C6_SDIO_D3 };
-    for (size_t i = 0; i < sizeof(sdio_pull) / sizeof(sdio_pull[0]); i++) {
-        gpio_pullup_en(sdio_pull[i]);
-    }
+    /* the C6 must be powered (board_c6_power_on: RESET low, rail, pull-ups) */
+    ESP_RETURN_ON_FALSE(board_c6_powered(), ESP_ERR_INVALID_STATE, TAG, "C6 not powered");
 
     /* explicit connect to the C6 (transport may already be up from the constructor) */
     int r = esp_hosted_connect_to_slave();

@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "esp_check.h"
 #include "esp_rom_sys.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -22,6 +23,9 @@ bool board_i2c_was_recovered(void)
     return s_recovered;
 }
 static SemaphoreHandle_t s_dev_lock;
+static uint16_t s_err[128];              /* failed transactions per 7-bit address */
+static uint32_t s_recoveries;
+static int64_t s_last_recover_us;
 static struct {
     uint8_t addr;
     i2c_master_dev_handle_t dev;
@@ -146,17 +150,63 @@ done:
     return ret;
 }
 
+uint32_t board_i2c_errors(uint8_t addr)
+{
+    return addr < 128 ? s_err[addr] : 0;
+}
+
+uint32_t board_i2c_recoveries(void)
+{
+    return s_recoveries;
+}
+
+esp_err_t board_i2c_recover_now(void)
+{
+    ESP_RETURN_ON_FALSE(s_bus, ESP_ERR_INVALID_STATE, TAG, "bus not initialised");
+    esp_err_t e = i2c_master_bus_reset(s_bus);   /* 9 SCL clocks + STOP + controller FSM reset */
+    s_recoveries++;
+    s_last_recover_us = esp_timer_get_time();
+    ESP_LOGW(TAG, "bus recovery #%lu: %s (SDA=%d SCL=%d)", (unsigned long)s_recoveries, esp_err_to_name(e),
+             gpio_get_level(TAB5_I2C_SDA), gpio_get_level(TAB5_I2C_SCL));
+    return e;
+}
+
+/*
+ * Book-keeping for every register transaction. A NACK (device absent / busy)
+ * is only counted; a timeout, or any failure while a line is held low, means
+ * the bus itself is stuck -> rate-limited recovery.
+ */
+static esp_err_t track(uint8_t addr, esp_err_t e)
+{
+    if (e == ESP_OK) {
+        return e;
+    }
+    if (addr < 128 && s_err[addr] < UINT16_MAX) {
+        s_err[addr]++;
+    }
+    bool stuck = !gpio_get_level(TAB5_I2C_SDA) || !gpio_get_level(TAB5_I2C_SCL);
+    if (e == ESP_ERR_TIMEOUT || stuck) {
+        int64_t now = esp_timer_get_time();
+        if (now - s_last_recover_us >= (int64_t)CONFIG_TAB5_I2C_RECOVER_MIN_MS * 1000) {
+            ESP_LOGW(TAG, "0x%02X: %s%s -> recovering bus", addr, esp_err_to_name(e), stuck ? ", line held low" : "");
+            board_i2c_recover_now();
+        }
+    }
+    return e;
+}
+
 esp_err_t board_i2c_probe(uint8_t addr)
 {
     ESP_RETURN_ON_FALSE(s_bus, ESP_ERR_INVALID_STATE, TAG, "bus not initialised");
-    return i2c_master_probe(s_bus, addr, I2C_TIMEOUT_MS);
+    esp_err_t e = i2c_master_probe(s_bus, addr, I2C_TIMEOUT_MS);
+    return e == ESP_ERR_TIMEOUT ? track(addr, e) : e;     /* "no ACK" is a normal probe result */
 }
 
 esp_err_t board_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *buf, size_t len)
 {
     i2c_master_dev_handle_t dev;
     ESP_RETURN_ON_ERROR(get_dev(addr, &dev), TAG, "dev 0x%02x", addr);
-    return i2c_master_transmit_receive(dev, &reg, 1, buf, len, I2C_TIMEOUT_MS);
+    return track(addr, i2c_master_transmit_receive(dev, &reg, 1, buf, len, I2C_TIMEOUT_MS));
 }
 
 esp_err_t board_i2c_read_reg16(uint8_t addr, uint16_t reg, uint8_t *buf, size_t len)
@@ -164,7 +214,7 @@ esp_err_t board_i2c_read_reg16(uint8_t addr, uint16_t reg, uint8_t *buf, size_t 
     i2c_master_dev_handle_t dev;
     ESP_RETURN_ON_ERROR(get_dev(addr, &dev), TAG, "dev 0x%02x", addr);
     uint8_t r[2] = { reg >> 8, reg & 0xFF };
-    return i2c_master_transmit_receive(dev, r, 2, buf, len, I2C_TIMEOUT_MS);
+    return track(addr, i2c_master_transmit_receive(dev, r, 2, buf, len, I2C_TIMEOUT_MS));
 }
 
 esp_err_t board_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val)
@@ -172,7 +222,7 @@ esp_err_t board_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val)
     i2c_master_dev_handle_t dev;
     ESP_RETURN_ON_ERROR(get_dev(addr, &dev), TAG, "dev 0x%02x", addr);
     uint8_t b[2] = { reg, val };
-    return i2c_master_transmit(dev, b, 2, I2C_TIMEOUT_MS);
+    return track(addr, i2c_master_transmit(dev, b, 2, I2C_TIMEOUT_MS));
 }
 
 esp_err_t board_i2c_write(uint8_t addr, uint8_t reg, const uint8_t *buf, size_t len)
@@ -183,5 +233,5 @@ esp_err_t board_i2c_write(uint8_t addr, uint8_t reg, const uint8_t *buf, size_t 
     uint8_t b[65];
     b[0] = reg;
     memcpy(&b[1], buf, len);
-    return i2c_master_transmit(dev, b, len + 1, I2C_TIMEOUT_MS);
+    return track(addr, i2c_master_transmit(dev, b, len + 1, I2C_TIMEOUT_MS));
 }

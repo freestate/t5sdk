@@ -13,39 +13,23 @@
 #include "post_report.h"
 #include "board.h"
 
-typedef struct {
-    bool ok;
-    uint8_t dir, out, hiz, pen, psel, in;
-} iox_regs_t;
+typedef board_iox_regs_t iox_regs_t;
 
-static iox_regs_t read_iox(pi4ioe_t *d)
+static iox_regs_t read_iox(int chip)
 {
-    iox_regs_t r = {0};
-    if (!d->present) {
-        return r;
-    }
-    r.ok = pi4ioe_read(d, PI4IOE_REG_DIR, &r.dir) == ESP_OK &&
-           pi4ioe_read(d, PI4IOE_REG_OUT, &r.out) == ESP_OK &&
-           pi4ioe_read(d, PI4IOE_REG_OUT_HIZ, &r.hiz) == ESP_OK &&
-           pi4ioe_read(d, PI4IOE_REG_PULL_EN, &r.pen) == ESP_OK &&
-           pi4ioe_read(d, PI4IOE_REG_PULL_SEL, &r.psel) == ESP_OK &&
-           pi4ioe_read(d, PI4IOE_REG_IN, &r.in) == ESP_OK;
+    iox_regs_t r;
+    board_iox_snapshot(chip, &r);      /* r.ok = false if absent / unreadable */
     return r;
 }
 
-/* driven output -> its latch; input / hi-Z -> the pin level */
-static int level(const iox_regs_t *r, int p)
-{
-    bool driven = ((r->dir >> p) & 1) && !((r->hiz >> p) & 1);
-    return driven ? (r->out >> p) & 1 : (r->in >> p) & 1;
-}
+#define level(r, p) board_iox_level((r), (p))
 
 static void pin_table(int it, int chip, const iox_regs_t *r)
 {
     for (int p = 0; p < 8; p++) {
         char label[20];
         snprintf(label, sizeof(label), "E%d.P%d %s", chip, p, board_iox_pin_name(chip, p));
-        bool driven = ((r->dir >> p) & 1) && !((r->hiz >> p) & 1);
+        bool driven = board_iox_driven(r, p);
         const char *pull = !((r->pen >> p) & 1) ? "" : ((r->psel >> p) & 1) ? ", pull-up" : ", pull-down";
         post_fact(it, label, "%s %s%s", driven ? "out" : "in ", level(r, p) ? "HIGH" : "LOW", driven ? "" : pull);
     }
@@ -54,8 +38,8 @@ static void pin_table(int it, int chip, const iox_regs_t *r)
 /* live: re-read both expanders and update the pin table + rail enables (no summaries) */
 void probe_board_live_pins(int it)
 {
-    iox_regs_t e1 = read_iox(board_iox1());
-    iox_regs_t e2 = read_iox(board_iox2());
+    iox_regs_t e1 = read_iox(1);
+    iox_regs_t e2 = read_iox(2);
     if (e1.ok) {
         pin_table(it, 1, &e1);
     }
@@ -66,16 +50,13 @@ void probe_board_live_pins(int it)
 
 void probe_board_live_power(int it)
 {
-    iox_regs_t e1 = read_iox(board_iox1());
-    iox_regs_t e2 = read_iox(board_iox2());
-    uint8_t b[2];
-    if (board_i2c_read_reg(TAB5_ADDR_INA226, 0x02, b, 2) == ESP_OK) {
-        int mv = (((b[0] << 8) | b[1]) * 125) / 100;
-        post_fact_live(it, "Bus voltage", "%d.%03d V", mv / 1000, mv % 1000);
-    }
-    if (board_i2c_read_reg(TAB5_ADDR_INA226, 0x01, b, 2) == ESP_OK) {
-        long uv = ((int16_t)((b[0] << 8) | b[1]) * 25L) / 10;
-        post_fact_live(it, "Shunt voltage", "%ld uV", uv);
+    iox_regs_t e1 = read_iox(1);
+    iox_regs_t e2 = read_iox(2);
+    board_power_reading_t pr;
+    if (board_ina226_read(&pr) == ESP_OK) {
+        post_fact_live(it, "Bus voltage", "%d.%03d V", pr.bus_mv / 1000, pr.bus_mv % 1000);
+        post_fact_live(it, "Shunt voltage", "%ld uV", (long)pr.shunt_uv);
+        post_fact_live(it, "Current", "%ld mA (5 mOhm shunt)", (long)pr.current_ma);
     }
     if (e1.ok) {
         post_fact_live(it, "EXT5V_EN (E1.P2)", "%s (Grove/M5-Bus 5 V)", level(&e1, IOX1_P_EXT5V_EN) ? "on" : "off");
@@ -89,8 +70,8 @@ void probe_board_live_power(int it)
 void probe_board_state(void *arg)
 {
     (void)arg;
-    iox_regs_t e1 = read_iox(board_iox1());
-    iox_regs_t e2 = read_iox(board_iox2());
+    iox_regs_t e1 = read_iox(1);
+    iox_regs_t e2 = read_iox(2);
 
     int iox = post_item("Board", "IO expanders");
     if (e1.ok) {
@@ -109,12 +90,16 @@ void probe_board_state(void *arg)
         post_fact(pwr, "USB5V_EN (E2.P3)", "%s (USB-A VBUS)", level(&e2, IOX2_P_USB5V_EN) ? "on" : "off");
         post_fact(pwr, "WLAN_PWR (E2.P0)", "%s (ESP32-C6)", level(&e2, IOX2_P_WLAN_PWR_EN) ? "on" : "off");
     }
-    uint8_t vb[2];
-    if (board_i2c_read_reg(TAB5_ADDR_INA226, 0x02, vb, 2) == ESP_OK) {
-        int mv = (((vb[0] << 8) | vb[1]) * 125) / 100;
-        post_summary(pwr, "Vbus %d.%02d V, EXT5V %s, USB5V %s", mv / 1000, (mv % 1000) / 10,
+    board_power_reading_t pr;
+    if (board_ina226_read(&pr) == ESP_OK) {
+        post_summary(pwr, "Vbus %d.%02d V, EXT5V %s, USB5V %s", pr.bus_mv / 1000, (pr.bus_mv % 1000) / 10,
                      e1.ok && level(&e1, IOX1_P_EXT5V_EN) ? "on" : "off",
                      e2.ok && level(&e2, IOX2_P_USB5V_EN) ? "on" : "off");
+    }
+    for (int r = 0; r < BOARD_RAIL_N; r++) {
+        char label[20];
+        snprintf(label, sizeof(label), "%.11s owners", board_rail_name(r));
+        post_fact(pwr, label, "%d", board_rail_users(r));
     }
 
     int codec = post_find("Audio", "ES8388 codec");
