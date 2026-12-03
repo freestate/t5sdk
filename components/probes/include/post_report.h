@@ -165,6 +165,13 @@ typedef void (*post_probe_fn)(void *arg);
  */
 bool post_run(const char *group, const char *name, post_probe_fn fn, void *arg,
               uint32_t timeout_ms, post_status_t on_timeout);
+/**
+ * Inside a probe: true once its deadline passed and the runner moved on. Long
+ * probes check it between steps and return early. Resources a hung probe still
+ * holds are guarded by locks with timeouts (SDMMC lock, I2C bus lock), so a
+ * later probe reports SKIPPED/busy instead of racing it.
+ */
+bool post_probe_cancelled(void);
 
 #ifdef __cplusplus
 }

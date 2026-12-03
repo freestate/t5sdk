@@ -44,3 +44,6 @@ CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=20000
 # the ACTIVE level (= "chip enabled" in its logic). G15 drives the C6 EN pin
 # (HIGH = running, verified), so ACTIVE must be HIGH or the C6 stays in reset.
 CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+
+# Task list with stack high-water marks (development console: tasks)
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y

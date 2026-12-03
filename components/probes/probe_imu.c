@@ -30,7 +30,7 @@ void probe_imu(void *arg)
     /* average 8 samples (100 Hz ODR) */
     int32_t sum[3] = {0};
     int n = 0;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 8 && !post_probe_cancelled(); i++) {
         int16_t mg[3];
         if (imu_read_mg(mg) == ESP_OK) {
             sum[0] += mg[0]; sum[1] += mg[1]; sum[2] += mg[2];

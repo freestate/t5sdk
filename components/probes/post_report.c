@@ -365,7 +365,8 @@ static void action_task(void *arg)
     int idx = s_act_item, k = s_act_k;
     ESP_LOGI(TAG, "action start: %s/%s [%s]", s_items[idx].group, s_items[idx].name, s_items[idx].actions[k].label);
     s_items[idx].actions[k].fn(idx);
-    ESP_LOGI(TAG, "action done:  %s/%s [%s]", s_items[idx].group, s_items[idx].name, s_items[idx].actions[k].label);
+    ESP_LOGI(TAG, "action done:  %s/%s [%s] (stack %u/8192 B)", s_items[idx].group, s_items[idx].name,
+             s_items[idx].actions[k].label, 8192 - (unsigned)uxTaskGetStackHighWaterMark(NULL));
     lock();
     s_act_item = s_act_k = -1;
     s_gen++;                     /* buttons change look */

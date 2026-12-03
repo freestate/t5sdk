@@ -148,7 +148,8 @@ static void psram(void)
     if (!buf) {
         post_check(it, POST_FAIL, "Pattern test", "alloc of %u KB failed", (unsigned)(bytes >> 10));
     } else {
-        bool ok = pattern_pass(buf, bytes / 4, 0xA5A5A5A5u) && pattern_pass(buf, bytes / 4, 0x5A5A5A5Au);
+        bool ok = pattern_pass(buf, bytes / 4, 0xA5A5A5A5u) &&
+                  (post_probe_cancelled() || pattern_pass(buf, bytes / 4, 0x5A5A5A5Au));
         heap_caps_free(buf);
         uint32_t dt = ms_since(t1);
         unsigned mbs = dt ? (unsigned)((uint64_t)bytes * 4 * 1000 / dt / (1024 * 1024)) : 0;
@@ -165,6 +166,10 @@ void probe_core(void *arg)
 {
     (void)arg;
     soc();
-    flash();
-    psram();
+    if (!post_probe_cancelled()) {
+        flash();
+    }
+    if (!post_probe_cancelled()) {
+        psram();
+    }
 }
