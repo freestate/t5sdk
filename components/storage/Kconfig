@@ -1,0 +1,26 @@
+menu "Tab5 storage"
+
+    config STORAGE_SD_BASE_PATH
+        string "microSD mount point"
+        default "/sdcard"
+
+    config STORAGE_SD_FREQ_KHZ
+        int "microSD bus clock (kHz)"
+        default 20000
+        range 400 40000
+        help
+            20 MHz is verified on the Tab5. 40 MHz (high speed) is not tested yet.
+
+    config STORAGE_SD_MAX_FILES
+        int "microSD: files open at the same time"
+        default 8
+
+    config STORAGE_FLASH_PARTITION
+        string "Internal flash: LittleFS partition label"
+        default "storage"
+
+    config STORAGE_FLASH_BASE_PATH
+        string "Internal flash mount point"
+        default "/data"
+
+endmenu

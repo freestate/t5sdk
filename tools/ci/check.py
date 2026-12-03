@@ -33,6 +33,7 @@ BUILDS = [
     ("wifi_ntp", "examples/wifi_ntp", [], None),
     ("camera_view", "examples/camera_view", [], None),
     ("audio_loop", "examples/audio_loop", [], None),
+    ("sd_files", "examples/sd_files", [], None),
     # code paths nobody builds by default
     ("diagnostics_native_backends", "apps/diagnostics", ["native_backends.defaults"], None),
     ("hello_lvgl_rot180_off", "examples/hello_lvgl", ["rot180_off.defaults"], None),

@@ -1,0 +1,5 @@
+# LittleFS for the internal flash (MIT, Brian Pugh; bundles ARM's littlefs, BSD-3-Clause).
+dependencies:
+  idf: ">=5.5"
+  joltwallet/littlefs:
+    version: "~1.23.4"
