@@ -1,5 +1,8 @@
 # ESP32-P4 on the M5Stack Tab5
 CONFIG_IDF_TARGET="esp32p4"
+# ESP-IDF >= 5.5 builds for P4 rev >= 3.0 by default. The tested Tab5 has rev v1.3;
+# rev < 3.0 and rev >= 3.0 need separate builds (mutually exclusive).
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
@@ -18,11 +21,14 @@ CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_40=y
 CONFIG_LV_FONT_DEFAULT_MONTSERRAT_28=y
 
-# Wi-Fi via the ESP32-C6 (esp_wifi_remote + esp_hosted 2.x over SDIO)
+# Wi-Fi via the ESP32-C6 (esp_wifi_remote + esp_hosted 3.x over SDIO)
+# Board preset: SDIO 4-bit, CMD13 CLK12 D0-D3 11/10/9/8, reset G15. esp_hosted 3.x
+# drives the reset as the C6 EN pin (LOW = reset, HIGH = run), as the Tab5 needs.
 CONFIG_ESP32P4_TAB5_C6_BOARD=y
-CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
-CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
-CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
-CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=20000
-# The Tab5 needs an active-high C6 reset (the board preset says active-low)
-CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+# No SDIO start before app_main: the C6 is unpowered then. net_init() calls
+# esp_hosted_init() after board_c6_power_on().
+CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n
+# 20 MHz as verified since bring-up (preset default 40 MHz, not yet tested)
+CONFIG_ESP_HOSTED_HOST_SDIO_CLK_KHZ=20000
+# Transport buffers in PSRAM: internal RAM is too small (hardware trap #10)
+CONFIG_EH_HOST_PORT_DMA_PREFER_SPIRAM=y

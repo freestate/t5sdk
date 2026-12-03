@@ -14,13 +14,13 @@
  * RESET stays low; esp_hosted's reset sequence (or board_c6_release_reset())
  * takes G15 over from here.
  *
- * Note: esp_hosted initialises the SDIO host + slot in a constructor, before
- * app_main, i.e. before this runs (no Kconfig switch to defer it). The SDMMC
- * driver then drives D3 (G8) actively HIGH ("force SD mode") until 4-bit mode
- * is set - into an unpowered C6. board_c6_early_pins() (first thing in
- * app_main) turns G8 into a plain input; its pull-up comes on with the other
- * SDIO pull-ups after the rail is up, so D3 is still high when the C6 starts.
- * The driver takes G8 back when it switches to 4-bit mode.
+ * Note: esp_hosted 2.x initialised the SDIO host + slot in a constructor,
+ * before app_main. The SDMMC driver then drove D3 (G8) actively HIGH ("force
+ * SD mode") until 4-bit mode was set - into an unpowered C6. esp_hosted 3.x
+ * can skip that start (CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n,
+ * required by net); board_c6_early_pins() stays as a safety net: it turns G8
+ * into a plain input; its pull-up comes on with the other SDIO pull-ups after
+ * the rail is up. The driver takes G8 back when it switches to 4-bit mode.
  */
 #include "board.h"
 #include "esp_log.h"

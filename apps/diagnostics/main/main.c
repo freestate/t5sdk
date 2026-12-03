@@ -68,8 +68,8 @@ static void board_bringup(void *arg)
                e == ESP_OK ? "owned outputs set" : esp_err_to_name(e));
     post_duration(iox, ms_since(t0));
 
-    /* ESP32-C6 power-up as early as possible: esp_hosted has already set up
-     * the SDIO host (constructor), the C6 must not stay unpowered for long */
+    /* ESP32-C6 power-up early: it needs time to boot before net_init() starts
+     * esp_hosted (and the SDIO lines must not drive an unpowered C6 for long) */
     board_c6_power_on();
 
     /* the panel reset belongs to the display, even though it runs over the expander */
@@ -128,8 +128,8 @@ static void display_bringup(void *arg)
 
 void app_main(void)
 {
-    /* before anything else: esp_hosted's constructor left SDIO D3 driven high
-     * into the C6, which is not powered yet (see board_c6.c) */
+    /* before anything else: SDIO D3 must not drive the still unpowered C6
+     * (safety net, see board_c6.c) */
     board_c6_early_pins();
 
     const esp_app_desc_t *app = esp_app_get_description();

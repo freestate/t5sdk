@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  */
 /*
- * Wi-Fi station over the ESP32-C6 (esp_wifi_remote + esp_hosted 2.x, SDIO).
+ * Wi-Fi station over the ESP32-C6 (esp_wifi_remote + esp_hosted 3.x, SDIO).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +15,14 @@
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "esp_hosted.h"
+#include "sdkconfig.h"
+
+/* esp_hosted's constructor start (before app_main) resets the C6 while it has no power,
+ * and board_c6_power_on() then holds it in reset: Wi-Fi never comes up (verified on
+ * hardware with esp_hosted 3.0.10). net_init() starts esp_hosted itself instead. */
+#if CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN
+#error "t5sdk net: set CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n in sdkconfig.defaults (see documentation/HARDWARE_TRAPS.md #2)"
+#endif
 #include "nvs.h"
 #include "board.h"
 #include "freertos/FreeRTOS.h"
@@ -82,9 +90,11 @@ esp_err_t net_init(uint32_t timeout_ms)
     /* the C6 must be powered (board_c6_power_on: RESET low, rail, pull-ups) */
     ESP_RETURN_ON_FALSE(board_c6_powered(), ESP_ERR_INVALID_STATE, TAG, "C6 not powered");
 
-    /* explicit connect to the C6 (transport may already be up from the constructor) */
-    int r = esp_hosted_connect_to_slave();
-    ESP_RETURN_ON_FALSE(r == 0, ESP_FAIL, TAG, "esp_hosted_connect_to_slave failed (%d)", r);
+    /* the C6 has power now: start the transport, then connect */
+    int r = esp_hosted_init();
+    ESP_RETURN_ON_FALSE(r == 0, ESP_FAIL, TAG, "esp_hosted_init failed (%d)", r);
+    int r2 = esp_hosted_connect_to_slave();
+    ESP_RETURN_ON_FALSE(r2 == 0, ESP_FAIL, TAG, "esp_hosted_connect_to_slave failed (%d)", r2);
     esp_hosted_coprocessor_fwver_t v = {0};
     if (esp_hosted_get_coprocessor_fwversion(&v) == 0) {
         snprintf(s_fw, sizeof(s_fw), "%lu.%lu.%lu", (unsigned long)v.major1, (unsigned long)v.minor1,

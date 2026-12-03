@@ -5,7 +5,7 @@
 /*
  * One-call bring-up of the M5Stack Tab5 in the verified order:
  *
- *   1. SDIO D3 released (esp_hosted's constructor drives it into the unpowered C6)
+ *   1. SDIO D3 released (safety net: esp_hosted 2.x's constructor drove it into the unpowered C6)
  *   2. internal I2C bus (stuck-bus recovery), IO expanders + safe pin state
  *   3. panel / touch reset (LCD_RST low -> input + pull-up)
  *   4. display (MIPI-DSI, frame buffers cleared, backlight)

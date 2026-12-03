@@ -1,5 +1,8 @@
 # ESP32-P4 on the M5Stack Tab5
 CONFIG_IDF_TARGET="esp32p4"
+# ESP-IDF >= 5.5 builds for P4 rev >= 3.0 by default. The tested Tab5 has rev v1.3;
+# rev < 3.0 and rev >= 3.0 need separate builds (mutually exclusive).
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y

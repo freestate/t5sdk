@@ -10,12 +10,11 @@ The P4 has no radio: `esp_wifi_remote` + `esp_hosted` (SDIO, 20 MHz) forward the
 | `net_scan()`, `net_connect()` | Manual scan / connect (credentials are stored on success). Take precedence over the service |
 | `net_forget()`, `net_get_status()`, `net_state()` | |
 
-Required `sdkconfig.defaults` (see `apps/diagnostics/`): `CONFIG_ESP32P4_TAB5_C6_BOARD`,
-`CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y` (the preset's active-low leaves the C6 in reset),
-`CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y` (internal RAM is too small),
-`CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=20000`.
+Needs ESP-IDF >= 5.5 (esp_hosted 3.x). Required `sdkconfig.defaults` (see `examples/wifi_ntp/`):
+`CONFIG_ESP32P4_TAB5_C6_BOARD=y` (pins, 4-bit SDIO, reset G15),
+`CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n` (the C6 has no power before `app_main`;
+`net_init()` starts esp_hosted after `board_c6_power_on()`; the build stops with `#error` otherwise),
+`CONFIG_EH_HOST_PORT_DMA_PREFER_SPIRAM=y` (internal RAM is too small),
+`CONFIG_ESP_HOSTED_HOST_SDIO_CLK_KHZ=20000` (verified; 40 MHz untested).
 
-Linking this component links esp_hosted, whose constructor runs at boot: call
-`board_c6_early_pins()` first (or `tab5_init()`), and start the service early.
-Credentials are stored in NVS (namespace `wifi`) in plain text (NVS encryption: open decision).
-The app must call `nvs_flash_init()` first, or nothing is stored and `net_has_saved()` is always false.
+Call `tab5_init()` (or `board_c6_early_pins()`) first in `app_main`, and `nvs_flash_init()` before `net`.
