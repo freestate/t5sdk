@@ -1,5 +1,5 @@
 /*
- * Tiny landscape (1280x720) framebuffer renderer on top of the portrait
+ * Tiny rotatable framebuffer renderer on top of the native portrait
  * (720x1280) DPI framebuffer. Private to ui_status.
  */
 #pragma once
@@ -7,14 +7,22 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define GFX_W  1280
-#define GFX_H  720
+typedef enum {
+    GFX_ROT_LANDSCAPE = 0,   /* 1280x720, verified upright on the Tab5 */
+    GFX_ROT_PORTRAIT_CW,     /* 720x1280, landscape content rotated 90 deg clockwise */
+} gfx_rot_t;
 
 #define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 
 /* Set by display.c once the DPI framebuffer exists. */
 void gfx_bind(uint16_t *fb, int phys_w, int phys_h);
 bool gfx_ready(void);
+void gfx_set_rotation(gfx_rot_t r);
+gfx_rot_t gfx_rotation(void);
+/* Logical size for the current rotation. */
+int gfx_w(void);
+int gfx_h(void);
+
 void gfx_fill_rect(int x, int y, int w, int h, uint16_t c);
 /* Draw text with the 5x7 font scaled by `s` (advance 6*s px). Returns end x. */
 int gfx_text(int x, int y, int s, uint16_t fg, const char *str);

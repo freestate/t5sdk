@@ -6,6 +6,7 @@
  *   2. Board     : I2C bus (G31/G32) with recovery, PI4IOE5V6408 x2,
  *                  ST7121 reset via 0x43 P4 (LCD_RST) -> input+pull-up
  *   3. I2C       : 0x43 0x44 0x41 0x68 0x32 0x10 0x40 0x55 census + ID checks
+ *   3b. IMU      : BMI270 accelerometer, gravity magnitude (also drives autorotate)
  *   4. ESP32-C6  : WLAN_PWR_EN (0x44 P0), RESET G15, IO2 G14, SDIO G8..G13
  *   5. Optional  : microSD, Tab5 Keyboard, battery/charger (PRESENT / NOT_FITTED)
  *   6. Display   : ST7121 MIPI-DSI + backlight G22 -> Boot Status Screen
@@ -16,6 +17,7 @@
 #include "probes.h"
 #include "post_report.h"
 #include "ui_status.h"
+#include "imu.h"
 #include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_app_desc.h"
@@ -90,6 +92,9 @@ void app_main(void)
     /* 3. I2C census */
     post_run("I2C", "i2c", probe_i2c, NULL, T, POST_FAIL);
 
+    /* 3b. IMU */
+    post_run("IMU", "imu", probe_imu, NULL, T, POST_FAIL);
+
     /* 4. ESP32-C6 */
     post_run("ESP32-C6", "c6", probe_c6, NULL, T + CONFIG_POST_C6_BOOT_WAIT_MS, POST_WARN);
 
@@ -107,9 +112,22 @@ void app_main(void)
 
     ui_status_render();
 
+    /* main loop: 10 Hz orientation, 1 Hz keyboard hot-plug + footer */
     uint32_t gen = post_generation();
-    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
+    for (int tick = 1;; tick++) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+#if CONFIG_IMU_AUTOROTATE
+        if (imu_ready()) {
+            bool changed;
+            imu_orient_t o = imu_orientation_update(&changed);
+            if (changed) {
+                ui_status_set_portrait(o == IMU_ORIENT_PORTRAIT_CW);
+            }
+        }
+#endif
+        if (tick % 10) {
+            continue;
+        }
         probe_keyboard_poll();                 /* hot-plug: keyboard */
         if (post_generation() != gen) {        /* hot-plug or late (timed-out) probe result */
             gen = post_generation();

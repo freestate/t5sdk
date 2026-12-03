@@ -124,7 +124,7 @@ esp_err_t ui_display_init(void)
     void *fb = NULL;
     ESP_GOTO_ON_ERROR(esp_lcd_dpi_panel_get_frame_buffer(s_panel, 1, &fb), err, TAG, "get fb");
     gfx_bind(fb, TAB5_LCD_H_RES, TAB5_LCD_V_RES);
-    gfx_fill_rect(0, 0, GFX_W, GFX_H, 0);
+    gfx_fill_rect(0, 0, gfx_w(), gfx_h(), 0);
     gfx_flush();
 
     backlight_set(CONFIG_UI_BACKLIGHT_PERCENT);

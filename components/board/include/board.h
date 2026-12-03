@@ -30,6 +30,8 @@ esp_err_t board_i2c_probe(uint8_t addr);
 /** 8-bit register read/write. */
 esp_err_t board_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *buf, size_t len);
 esp_err_t board_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val);
+/** Burst write: reg followed by len data bytes (max 64). */
+esp_err_t board_i2c_write(uint8_t addr, uint8_t reg, const uint8_t *buf, size_t len);
 /** 16-bit (big-endian) register-address read, used by the ST712x touch IC. */
 esp_err_t board_i2c_read_reg16(uint8_t addr, uint16_t reg, uint8_t *buf, size_t len);
 

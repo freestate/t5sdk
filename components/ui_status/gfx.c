@@ -19,25 +19,28 @@ bool gfx_ready(void)
     return s_fb != NULL;
 }
 
-/*
- * Logical landscape (x right, y down) -> physical portrait pixel.
- * 90 deg: px = (PW-1) - y, py = x.   270 deg: px = y, py = (PH-1) - x.
- */
-static inline uint16_t *pix_row(int x)
-{
-#if CONFIG_UI_ROTATE_180
-    return s_fb + (size_t)(s_ph - 1 - x) * s_pw;
-#else
-    return s_fb + (size_t)x * s_pw;
-#endif
-}
+static gfx_rot_t s_rot = GFX_ROT_LANDSCAPE;
 
-static inline int pix_col(int y)
+void gfx_set_rotation(gfx_rot_t r) { s_rot = r; }
+gfx_rot_t gfx_rotation(void) { return s_rot; }
+int gfx_w(void) { return s_rot == GFX_ROT_LANDSCAPE ? s_ph : s_pw; }
+int gfx_h(void) { return s_rot == GFX_ROT_LANDSCAPE ? s_pw : s_ph; }
+
+/*
+ * Logical (x right, y down) -> physical portrait pixel (px, py).
+ * Verified on hardware 2026-12-03 (UI_ROTATE_180=y):
+ *   landscape  px = y,        py = PH-1-x
+ *   portrait   px = PW-1-x,   py = PH-1-y   (Tab5 turned 90 deg CCW, content 90 deg CW)
+ * UI_ROTATE_180=n flips both by 180 deg.
+ */
+static inline void map(int x, int y, int *px, int *py)
 {
 #if CONFIG_UI_ROTATE_180
-    return y;
+    if (s_rot == GFX_ROT_LANDSCAPE) { *px = y; *py = s_ph - 1 - x; }
+    else                            { *px = s_pw - 1 - x; *py = s_ph - 1 - y; }
 #else
-    return s_pw - 1 - y;
+    if (s_rot == GFX_ROT_LANDSCAPE) { *px = s_pw - 1 - y; *py = x; }
+    else                            { *px = x; *py = y; }
 #endif
 }
 
@@ -46,19 +49,24 @@ void gfx_fill_rect(int x, int y, int w, int h, uint16_t c)
     if (!s_fb) {
         return;
     }
+    const int W = gfx_w(), H = gfx_h();
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
-    if (x + w > GFX_W) { w = GFX_W - x; }
-    if (y + h > GFX_H) { h = GFX_H - y; }
+    if (x + w > W) { w = W - x; }
+    if (y + h > H) { h = H - y; }
     if (w <= 0 || h <= 0) {
         return;
     }
-    for (int lx = x; lx < x + w; lx++) {
-        uint16_t *row = pix_row(lx);
-        int a = pix_col(y), b = pix_col(y + h - 1);
-        int lo = a < b ? a : b, hi = a < b ? b : a;
-        for (int p = lo; p <= hi; p++) {
-            row[p] = c;
+    /* a rotation by multiples of 90 deg maps rectangles to rectangles */
+    int ax, ay, bx, by;
+    map(x, y, &ax, &ay);
+    map(x + w - 1, y + h - 1, &bx, &by);
+    int x0 = ax < bx ? ax : bx, x1 = ax < bx ? bx : ax;
+    int y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
+    for (int py = y0; py <= y1; py++) {
+        uint16_t *row = s_fb + (size_t)py * s_pw;
+        for (int px = x0; px <= x1; px++) {
+            row[px] = c;
         }
     }
 }

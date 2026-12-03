@@ -3,6 +3,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -18,6 +19,8 @@ esp_err_t ui_display_init(void);
 
 /** Render the full status screen from the POST registry. */
 void ui_status_render(void);
+/** Switch between landscape and portrait (landscape rotated 90 deg CW); re-renders on change. */
+void ui_status_set_portrait(bool portrait);
 /** Refresh the footer (uptime + tallies). Call ~1 Hz. */
 void ui_status_tick(void);
 

@@ -1,0 +1,16 @@
+menu "Tab5 POST: IMU / autorotate"
+
+    config IMU_AUTOROTATE
+        bool "Autorotate the status screen from the BMI270 accelerometer"
+        default y
+
+    config IMU_ORIENT_SETTLE_MS
+        int "Orientation must be stable this long before rotating (ms)"
+        default 600
+        range 100 5000
+
+    config IMU_LOG_ACCEL
+        bool "Log raw accelerometer readings every 500 ms (axis calibration)"
+        default n
+
+endmenu

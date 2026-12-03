@@ -165,3 +165,14 @@ esp_err_t board_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val)
     uint8_t b[2] = { reg, val };
     return i2c_master_transmit(dev, b, 2, I2C_TIMEOUT_MS);
 }
+
+esp_err_t board_i2c_write(uint8_t addr, uint8_t reg, const uint8_t *buf, size_t len)
+{
+    ESP_RETURN_ON_FALSE(len <= 64, ESP_ERR_INVALID_SIZE, TAG, "burst too long");
+    i2c_master_dev_handle_t dev;
+    ESP_RETURN_ON_ERROR(get_dev(addr, &dev), TAG, "dev 0x%02x", addr);
+    uint8_t b[65];
+    b[0] = reg;
+    memcpy(&b[1], buf, len);
+    return i2c_master_transmit(dev, b, len + 1, I2C_TIMEOUT_MS);
+}
