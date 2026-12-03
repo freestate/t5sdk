@@ -15,7 +15,10 @@ Status: in development on ESP-IDF **v5.4**. Arduino support is planned (see
 | `components/` | The SDK: one ESP-IDF component per subsystem, each with a `README.md` |
 | `apps/diagnostics/` | Self-test (POST) app: checks every chip and bus, touch UI with live values and test actions |
 | `examples/hello_lvgl/` | Minimal LVGL app: button, slider, text field (touch or Tab5 Keyboard), autorotate |
-| `documentation/` | User docs: [getting started](documentation/GETTING_STARTED.md), [diagnostics](documentation/DIAGNOSTICS.md), [architecture](documentation/ARCHITECTURE.md), [API index](documentation/API.md), [hardware traps](documentation/HARDWARE_TRAPS.md), [hardware reference](documentation/HARDWARE.md) (pin map, verified status), [roadmap](documentation/ROADMAP.md) |
+| `examples/wifi_ntp/` | Wi-Fi through the ESP32-C6, NTP time, RTC (LVGL status page) |
+| `examples/camera_view/` | Camera live view drawn straight into the frame buffer (no LVGL) |
+| `examples/audio_loop/` | Tone, record, play back: blocking audio in a worker task, LVGL buttons |
+| `documentation/` | User docs: [getting started](documentation/GETTING_STARTED.md), [how-to guides](documentation/howto/README.md), [diagnostics](documentation/DIAGNOSTICS.md), [architecture](documentation/ARCHITECTURE.md), [API index](documentation/API.md), [hardware traps](documentation/HARDWARE_TRAPS.md), [hardware reference](documentation/HARDWARE.md) (pin map, verified status), [roadmap](documentation/ROADMAP.md) |
 | `tools/` | `flash_stable.sh` (flash the latest release), `tab5_console.py` (drive the diagnostics console) |
 
 ## SDK components

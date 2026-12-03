@@ -1,0 +1,11 @@
+menu "Example: Wi-Fi"
+    config EXAMPLE_WIFI_SSID
+        string "Wi-Fi network (SSID)"
+        default ""
+        help
+            Used only if no network is stored on the device yet (for example by the
+            diagnostics app). On success the credentials are stored in NVS.
+    config EXAMPLE_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+endmenu

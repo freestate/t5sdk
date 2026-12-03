@@ -67,7 +67,7 @@ What it offers over the Espressif `m5stack_tab5` BSP and M5Stack's own libraries
 - [ ] ESP Component Registry, semantic versioning, changelog.
 - [ ] CI: build all apps and examples for each supported IDF version.
 - [ ] Diagnostics release binaries (and possibly a web flasher).
-- [ ] More examples: `wifi_ntp`, `camera_view`, `audio_loop`, `sd_files`.
+- [ ] More examples: `sd_files` (needs a microSD filesystem component). Done: `wifi_ntp`, `camera_view`, `audio_loop`.
 
 ### Open questions
 
