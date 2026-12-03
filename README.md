@@ -28,7 +28,7 @@ Status: in development on ESP-IDF **v5.5** (tested with v5.5.6, ESP32-P4 rev v1.
 |---|---|
 | [`tab5`](components/tab5) | `tab5_init()`: one-call bring-up in the right order |
 | [`tab5_lvgl`](components/tab5_lvgl) | LVGL 9 port: display with PPA rotation, touch, keyboard, IMU autorotate |
-| [`board`](components/board) | I2C bus + recovery, IO expanders, rails and reset lines, C6 power-up, INA226, RTC |
+| [`board`](components/board) | I2C bus + recovery, IO expanders, rails and reset lines, C6 power-up, shared SDMMC lock, INA226, RTC |
 | [`display`](components/display) | ST7121 MIPI-DSI panel, frame buffers, backlight, orientation mapping, PPA blit |
 | [`touch`](components/touch) | ST7121 touch |
 | [`kbd`](components/kbd) | Tab5 Keyboard accessory (A164): hot-plug, typing |
@@ -52,8 +52,8 @@ idf.py build flash monitor
 
 A new app: copy `examples/hello_lvgl`, keep its `CMakeLists.txt` pattern — list the SDK
 components you use in `EXTRA_COMPONENT_DIRS` and keep `set(COMPONENTS main)`. Each SDK
-component brings its own managed dependencies; `net` brings esp_hosted, which starts at boot
-once linked.
+component brings its own managed dependencies and required settings (e.g. `net` needs its
+Wi-Fi block in `sdkconfig.defaults`, `storage` a LittleFS partition for `/data`).
 
 ```c
 #include "tab5.h"
@@ -77,8 +77,9 @@ cd apps/diagnostics && idf.py set-target esp32p4 && idf.py build flash monitor
 
 Boots in ~5 s to a touch UI: Core, Board, Display, IMU, Audio, Camera, ESP32-C6, Removable.
 Every probe runs under a deadline; absent optional hardware is "not fitted", never a failure.
-Test actions: audio record/play/tone, camera live view and white balance, Wi-Fi connect,
-I2C bus recovery, on-screen keyboard. With `CONFIG_T5SDK_DEBUG_CONSOLE` the USB serial port
+Test actions: audio record/play/tone, camera live view and white balance, Wi-Fi connect and
+auto-connect switch, microSD speed test and mount/unmount, backlight slider, I2C bus recovery,
+on-screen keyboard. With `CONFIG_T5SDK_DEBUG_CONSOLE` the USB serial port
 accepts commands (`items`, `show`, `act`, `tap`, `tasks`, …), driven by `tools/tab5_console.py`.
 User guide (results, manual tests, bug reports): [documentation/DIAGNOSTICS.md](documentation/DIAGNOSTICS.md).
 
@@ -103,7 +104,7 @@ t5sdk is **source-available**, not open source: it is licensed under the
 - Free for personal, hobby, educational, research and non-profit use.
 - **Commercial use needs a separate licence** from the author: ask via
   [GitHub issues](https://github.com/freestate/t5sdk/issues).
-- Third-party parts keep their own licences (Apache-2.0, MIT, ESPRESSIF MIT): see
+- Third-party parts keep their own licences (Apache-2.0, MIT, BSD-3-Clause, ESPRESSIF MIT): see
   [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Ship it with every firmware you distribute.
 - Contributions: see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
