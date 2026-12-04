@@ -28,3 +28,6 @@ metadata/
 
 # Device flash backups
 backup/
+
+# graphify knowledge graph (generated locally)
+graphify-out/
