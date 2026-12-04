@@ -27,6 +27,7 @@ without a bound.
 | Switch a 5 V output (Grove, USB-A) | `board` | `board_rail_set()` |
 | Talk to a chip on the internal I2C bus | `board` | `board_i2c_read_reg()`, `board_i2c_write_reg()` |
 | Read battery voltage / current | `board` | `board_ina226_read()` |
+| Drive an IO-expander pin or send the vendor power-off pulse | `board` | `board_iox_output_write()`, `board_pwroff_pulse()` |
 | Look up a pin or I2C address | `board` | `board_pins.h` (`TAB5_*`), [HARDWARE.md](HARDWARE.md) |
 
 ## Components
@@ -129,9 +130,9 @@ Linking `net` adds esp_hosted to the app, which starts SDIO at boot — see
 
 | Group | Functions |
 |---|---|
-| I2C bus | `board_i2c_init()`, `board_i2c_bus()`, `board_i2c_probe()`, `board_i2c_read_reg()`, `board_i2c_write_reg()`, `board_i2c_write()`, `board_i2c_read_reg16()` |
+| I2C bus | `board_i2c_init()`, `board_i2c_bus()`, `board_i2c_probe()`, `board_i2c_read_reg()`, `board_i2c_write_reg()`, `board_i2c_write()`, `board_i2c_read_reg16()`, `board_i2c_xfer()` |
 | I2C recovery | `board_i2c_bus_recover()`, `board_i2c_was_recovered()`, `board_i2c_errors()`, `board_i2c_recoveries()`, `board_i2c_recover_now()` |
-| IO expanders (read-only) | `board_power_init()`, `board_iox_present()`, `board_iox_id()`, `board_iox_id_ok()`, `board_iox_snapshot()`, `board_iox_driven()`, `board_iox_level()`, `board_iox_pin_name()` |
+| IO expanders | `board_power_init()`, `board_iox_present()`, `board_iox_id()`, `board_iox_id_ok()`, `board_iox_snapshot()`, `board_iox_driven()`, `board_iox_level()`, `board_iox_pin_name()`, `board_iox_output_write()`, `board_pwroff_pulse()` |
 | Rails | `board_rail_set(rail, owner, on)`, `board_rail_users()`, `board_rail_name()` |
 | Reset lines | `board_reset_line()`, `board_reset_asserted()`, `board_lcd_reset()` |
 | ESP32-C6 | `board_c6_early_pins()`, `board_c6_power_on()`, `board_c6_powered()`, `board_c6_release_reset()` |
