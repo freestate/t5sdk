@@ -10,8 +10,8 @@
  * without a deadline.
  *
  * The IO expanders are private to this component: rails and reset lines are
- * switched through board_rail_set() / board_reset_line(), everything else is
- * read-only (board_iox_snapshot()).
+ * switched through board_rail_set() / board_reset_line(), generic pins through
+ * board_iox_output_write() / board_pwroff_pulse(), reads use board_iox_snapshot().
  */
 #pragma once
 
@@ -44,6 +44,11 @@ esp_err_t board_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val);
 esp_err_t board_i2c_write(uint8_t addr, uint8_t reg, const uint8_t *buf, size_t len);
 /** 16-bit (big-endian) register-address read, used by the ST712x touch IC. */
 esp_err_t board_i2c_read_reg16(uint8_t addr, uint16_t reg, uint8_t *buf, size_t len);
+/** Generic bounded transfer for drivers outside the SDK with their own buffer layout: transmit
+ *  tx (may be empty), then receive rx when rxlen > 0. Runs under the same mutex as every
+ *  board_i2c transaction and recovery (HARDWARE_TRAPS #5). */
+esp_err_t board_i2c_xfer(uint8_t addr, const uint8_t *tx, size_t txlen, uint8_t *rx, size_t rxlen,
+                         uint32_t timeout_ms);
 
 /** Clock out up to 9 SCL pulses + STOP if SDA is held low. Returns true if the bus is idle afterwards. */
 bool board_i2c_bus_recover(gpio_num_t sda, gpio_num_t scl);
@@ -62,7 +67,7 @@ uint32_t board_i2c_recoveries(void);
 /** Force a bus recovery now (test action). */
 esp_err_t board_i2c_recover_now(void);
 
-/* ---- IO expanders (read-only view) ------------------------------------- */
+/* ---- IO expanders ------------------------------------------------------- */
 
 /** Probe both PI4IOE5V6408 expanders and put every output this firmware owns into its
  *  safe boot state (see board_power.c), on whichever expander answers. Returns
@@ -94,6 +99,14 @@ static inline int board_iox_level(const board_iox_regs_t *r, int p)
 }
 /** Schematic name of an expander pin (chip 1 = 0x43, 2 = 0x44), "?" if unknown. */
 const char *board_iox_pin_name(int chip, int pin);
+/** Drive one expander pin as a push-pull output (chip 1 = 0x43, 2 = 0x44; pin 0..7): a
+ *  read-modify-write under the per-chip expander lock, so pins this firmware owns are not
+ *  disturbed. Pin meaning stays with the caller (map charger, antenna, ... lines via the
+ *  documented IOX1_P_* / IOX2_P_* constants in board_pins.h). */
+esp_err_t board_iox_output_write(uint8_t chip, uint8_t pin, bool level);
+/** Vendor power-off pulse (M5Tab5-UserDemo bsp_generate_poweroff_signal): PWROFF_PULSE (E2.P4)
+ *  via OUT-latch read-modify-write, 3x { set, 100 ms, clear, 100 ms }. */
+esp_err_t board_pwroff_pulse(void);
 
 /* ---- Rails (enables on the expanders), shared by owners ------------------ */
 

@@ -275,3 +275,29 @@ esp_err_t board_i2c_write(uint8_t addr, uint8_t reg, const uint8_t *buf, size_t 
     XFER_BEGIN();
     XFER_END(track(addr, i2c_master_transmit(dev, b, len + 1, I2C_TIMEOUT_MS)));
 }
+
+/*
+ * Generic bounded transfer for drivers outside the SDK that keep their own
+ * device handles (for example a firmware's own touch, RTC or keyboard
+ * transport), and for any code that would otherwise bypass the SDK on this
+ * bus but must not collide with a recovery. It shares the s_xfer mutex with
+ * every board_i2c transaction and recovery (upstream
+ * HARDWARE_TRAPS #5): i2c_master_bus_reset() takes no driver lock, and a
+ * recovery while such a transfer is in flight corrupts the driver's ISR state.
+ */
+esp_err_t board_i2c_xfer(uint8_t addr, const uint8_t *tx, size_t txlen, uint8_t *rx, size_t rxlen, uint32_t timeout_ms)
+{
+    ESP_RETURN_ON_FALSE(txlen > 0 || rxlen > 0, ESP_ERR_INVALID_ARG, TAG, "empty transfer");
+    i2c_master_dev_handle_t dev;
+    ESP_RETURN_ON_ERROR(get_dev(addr, &dev), TAG, "dev 0x%02x", addr);
+    XFER_BEGIN();
+    esp_err_t e;
+    if (txlen > 0 && rxlen > 0) {
+        e = track(addr, i2c_master_transmit_receive(dev, tx, txlen, rx, rxlen, timeout_ms));
+    } else if (txlen > 0) {
+        e = track(addr, i2c_master_transmit(dev, tx, txlen, timeout_ms));
+    } else {
+        e = track(addr, i2c_master_receive(dev, rx, rxlen, timeout_ms));
+    }
+    XFER_END(e);
+}

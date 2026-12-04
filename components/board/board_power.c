@@ -312,3 +312,47 @@ const char *board_iox_pin_name(int chip, int pin)
     }
     return chip == 1 ? e1[pin] : chip == 2 ? e2[pin] : "?";
 }
+
+/* ---- generic pin writes (drivers outside the SDK) ---------------------- */
+
+esp_err_t board_iox_output_write(uint8_t chip, uint8_t pin, bool level)
+{
+    ESP_RETURN_ON_FALSE((chip == 1 || chip == 2) && pin <= 7, ESP_ERR_INVALID_ARG, TAG, "E%d.P%d", chip, pin);
+    pi4ioe_t *d = &s_iox[chip - 1];
+    ESP_RETURN_ON_FALSE(d->present, ESP_ERR_INVALID_STATE, TAG, "E%d (0x%02X) absent", chip,
+                        chip == 1 ? TAB5_ADDR_IOX1 : TAB5_ADDR_IOX2);
+    esp_err_t e = pi4ioe_set_output(d, pin, level);
+    ESP_LOGI(TAG, "E%d.P%d %s -> %s%s", chip, pin, board_iox_pin_name(chip, pin), level ? "HIGH" : "LOW",
+             e == ESP_OK ? "" : " FAILED");
+    return e;
+}
+
+/*
+ * Vendor power-off sequence (M5Tab5-UserDemo bsp_generate_poweroff_signal):
+ * read-modify-write the OUT latch of E2.P4 with pi4ioe_update_bits, 3x
+ * { set PWROFF_PULSE, wait 100 ms, clear it, wait 100 ms }, so the other 7
+ * bits of the register are never disturbed. Writes the OUT latch only; the
+ * pin's meaning stays with the caller.
+ */
+esp_err_t board_pwroff_pulse(void)
+{
+    pi4ioe_t *d = &s_iox[1];
+    ESP_RETURN_ON_FALSE(d->present, ESP_ERR_INVALID_STATE, TAG, "IOX2 (0x44) absent");
+    const uint8_t m = 1u << IOX2_P_PWROFF_PULSE;
+    esp_err_t e;
+    for (int i = 0; i < 3; i++) {
+        if ((e = pi4ioe_update_bits(d, PI4IOE_REG_OUT, m, m)) != ESP_OK) {
+            ESP_LOGE(TAG, "PWROFF_PULSE: set %d/3 FAILED: %s", i + 1, esp_err_to_name(e));
+            return e;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+        if ((e = pi4ioe_update_bits(d, PI4IOE_REG_OUT, m, 0)) != ESP_OK) {
+            ESP_LOGE(TAG, "PWROFF_PULSE: clear %d/3 FAILED: %s", i + 1, esp_err_to_name(e));
+            return e;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    ESP_LOGI(TAG, "PWROFF_PULSE sent: E2.P%d %s, 3 cycles x 100 ms per phase",
+             IOX2_P_PWROFF_PULSE, board_iox_pin_name(2, IOX2_P_PWROFF_PULSE));
+    return ESP_OK;
+}

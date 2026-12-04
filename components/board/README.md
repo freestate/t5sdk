@@ -10,9 +10,9 @@ power-up, INA226 power monitor and RX8130CE RTC. Every other SDK component build
 
 | Area | Functions | Notes |
 |---|---|---|
-| I2C (G31/G32, 400 kHz, touch 100 kHz) | `board_i2c_read_reg/_reg16`, `board_i2c_write_reg/_write`, `board_i2c_probe` | Every transfer bounded by `CONFIG_TAB5_I2C_XFER_TIMEOUT_MS`. Thread-safe: one mutex serialises all `board_i2c` transfers and recoveries |
+| I2C (G31/G32, 400 kHz, touch 100 kHz) | `board_i2c_read_reg/_reg16`, `board_i2c_write_reg/_write`, `board_i2c_probe`, `board_i2c_xfer` | Every transfer bounded by `CONFIG_TAB5_I2C_XFER_TIMEOUT_MS`. Thread-safe: one mutex serialises all `board_i2c` transfers and recoveries; drivers outside the SDK use `board_i2c_xfer()` to share it |
 | Bus health | `board_i2c_errors(addr)`, `board_i2c_recoveries()`, `board_i2c_recover_now()` | A timeout or a line held low triggers a rate-limited recovery (9 SCL clocks + STOP + controller reset) |
-| Expanders (read-only) | `board_iox_snapshot()`, `board_iox_level()`, `board_iox_present()` | Registers are private to this component |
+| Expanders | `board_iox_snapshot()`, `board_iox_level()`, `board_iox_present()`, `board_iox_output_write()`, `board_pwroff_pulse()` | Registers are private to this component; pin writes are read-modify-write under the per-chip expander lock, the power-off pulse follows the vendor BSP (E2.P4, 3 cycles) |
 | Rails | `board_rail_set(rail, owner, on)`, `board_rail_users()` | SPK_EN, EXT5V_EN, USB5V_EN, WLAN_PWR_EN. On while any owner holds it; idempotent per owner |
 | Reset lines | `board_reset_line(line, asserted)`, `board_reset_asserted()`, `board_lcd_reset()` | LCD_RST released = input + pull-up (never driven high) |
 | ESP32-C6 | `board_c6_early_pins()`, `board_c6_power_on()` | RESET low → WLAN_PWR_EN → settle → SDIO pull-ups. `net_service_start()` calls it |
@@ -23,7 +23,9 @@ power-up, INA226 power monitor and RX8130CE RTC. Every other SDK component build
 
 `board_power_init()` sets every output the SDK owns on every boot, because the expanders keep
 their state across a P4 reset: speaker amp off, camera in reset, C6 off, USB-A VBUS off,
-EXT5V on (M5Stack default), internal antenna. Never touched: PWROFF_PULSE, CHG_EN, nCHG_QC_EN.
+EXT5V on (M5Stack default), internal antenna. Never touched at boot: PWROFF_PULSE, CHG_EN,
+nCHG_QC_EN. Opt-in writes for external drivers: `board_iox_output_write()`,
+`board_pwroff_pulse()`.
 
 ## Kconfig
 
@@ -33,7 +35,7 @@ EXT5V on (M5Stack default), internal antenna. Never touched: PWROFF_PULSE, CHG_E
 ## Caveats
 
 - `esp_codec_dev` and `esp_video` (SCCB) use the bus handle directly (`board_i2c_bus()`); their
-  transfers are serialised by the IDF driver but not against a recovery.
+  transfers are serialised by the IDF driver but not against a recovery. Drivers that do not need the raw handle should use `board_i2c_xfer()` instead.
 - `board_c6_early_pins()` runs first in `app_main` (`tab5_init()` does it): a safety net for SDIO D3
   (G8). esp_hosted 2.x's constructor drove it high while the C6 had no power; with esp_hosted 3.x
   t5sdk switches that start off (`CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n`).
