@@ -165,6 +165,8 @@ typedef struct {
     int bus_mv;             /* bus voltage, mV */
     int32_t shunt_uv;       /* shunt voltage, uV (signed) */
     int32_t current_ma;     /* shunt_uv / R_shunt, mA (signed) */
+    int32_t power_mw;       /* bus voltage x current, mW (sign of the current; computed, not the
+                               INA226 power register: the calibration register is not used) */
 } board_power_reading_t;
 
 /** Configure averaging / conversion time (idempotent). */

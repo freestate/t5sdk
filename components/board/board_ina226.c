@@ -59,5 +59,7 @@ esp_err_t board_ina226_read(board_power_reading_t *r)
     r->bus_mv = (vb * 125) / 100;
     r->shunt_uv = ((int16_t)sh * 25L) / 10;
     r->current_ma = r->shunt_uv / SHUNT_MOHM;          /* uV / mOhm = mA */
+    /* mV x uA / 1e6 = mW, from the unrounded shunt value (uV / mOhm = mA -> x1000 = uA) */
+    r->power_mw = (int32_t)(((int64_t)r->bus_mv * r->shunt_uv * 1000 / SHUNT_MOHM) / 1000000);
     return ESP_OK;
 }

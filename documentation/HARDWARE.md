@@ -51,7 +51,7 @@ Bus scan at 400 kHz found: `0x10 0x28 0x32 0x36 0x40 0x41 0x43 0x44 0x55 0x68`.
   * Autorotate — ✅ landscape ⇄ portrait (content 90° CW), switches after 0.6 s stable; keeps orientation while lying flat
   * Gyroscope — ⬜ not enabled yet
 * **RX8130CE (`0x32`)**: RTC — ✅ responds, oscillator running, VLF clear. ✅ Time set from NTP (stored as UTC), read back at boot into the system clock (matches NTP to the second). Backup supply across power-off — ⬜. Interrupt to `PMS150G-U06` — ⬜
-* **INA226 (`0x41`)**: Bus voltage & current monitor — ✅ mfr `0x5449`, die `0x2260`; Vbus 8.31–8.37 V = **battery side** (2S pack). Shunt 5 mΩ (M5Tab5-UserDemo), current = shunt / R; sign (charge vs. discharge) — ⬜. Configured: avg 16, 1.1 ms
+* **INA226 (`0x41`)**: Bus voltage & current monitor — ✅ mfr `0x5449`, die `0x2260`; Vbus 8.31–8.37 V = **battery side** (2S pack). Shunt 5 mΩ (M5Tab5-UserDemo), current = shunt / R; sign (charge vs. discharge) — ⬜. Configured: avg 16, 1.1 ms. Power = bus voltage × current in software (`power_mw`); the calibration register is not used. `ALERT` pin wiring — ⬜ unknown (needed for a hardware over-current interrupt)
 * **ES8388 (`0x10`)**: Audio codec — ✅ ACK, `CONTROL1` = `0x06` (chip has no ID register)
 * **ES7210 (`0x40`)**: Mic ADC / AEC front-end — ✅ `CHIP_ID` = `7210`
 * **`0x36` — camera sensor** — ✅ reg16 `0x3107` = `0xEB52` = **SC202CS** (Espressif driver name; M5Stack calls it SC2356). Only answers while `CAM_RST` (E1.P6) is released

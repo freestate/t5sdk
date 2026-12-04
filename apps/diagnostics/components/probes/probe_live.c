@@ -78,6 +78,7 @@ static void live_battery(int it)
         }
         post_fact_live(it, "Shunt", "%ld uV", (long)pr.shunt_uv);
         post_fact_live(it, "Current", "%ld mA (sign unverified)", (long)pr.current_ma);
+        post_fact_live(it, "Power", "%ld mW (V x I)", (long)pr.power_mw);
     }
     board_iox_regs_t x2;
     if (board_iox_snapshot(2, &x2) == ESP_OK) {

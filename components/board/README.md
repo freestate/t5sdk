@@ -16,7 +16,7 @@ power-up, INA226 power monitor and RX8130CE RTC. Every other SDK component build
 | Rails | `board_rail_set(rail, owner, on)`, `board_rail_users()` | SPK_EN, EXT5V_EN, USB5V_EN, WLAN_PWR_EN. On while any owner holds it; idempotent per owner |
 | Reset lines | `board_reset_line(line, asserted)`, `board_reset_asserted()`, `board_lcd_reset()` | LCD_RST released = input + pull-up (never driven high) |
 | ESP32-C6 | `board_c6_early_pins()`, `board_c6_power_on()` | RESET low → WLAN_PWR_EN → settle → SDIO pull-ups. `net_service_start()` calls it |
-| INA226 (0x41) | `board_ina226_init/_read/_id` | Battery side (2S pack), 5 mΩ shunt; current = shunt voltage / R |
+| INA226 (0x41) | `board_ina226_init/_read/_id` | Battery side (2S pack), 5 mΩ shunt; current = shunt voltage / R, `power_mw` = bus voltage × current (both in software: same ADC values and resolution, 0.5 mA, as the chip's own current/power registers, so the calibration register is not used). Current sign and `ALERT` wiring not verified |
 | RTC (0x32) | `board_rtc_status`, `board_rtc_get_utc`, `board_rtc_set_utc` | Stores UTC. `get_utc` rejects the time when VLF (backup power lost) is set |
 
 ## Safe boot state
