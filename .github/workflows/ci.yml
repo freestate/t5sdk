@@ -33,4 +33,5 @@ jobs:
       - name: Run SPDX, documentation, and build checks
         run: |
           . "$IDF_PATH/export.sh"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 tools/ci/check.py
