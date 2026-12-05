@@ -108,4 +108,16 @@ t5sdk is **source-available**, not open source: it is licensed under the
   [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Ship it with every firmware you distribute.
 - Contributions: see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+
+
+
+>[!NOTE]
+> Disclaimer & License
+>• AI-Assisted Development: Parts or all of this codebase were created using agentic AI workflows.
+>• Compliance: Every effort has been made to respect applicable laws, regulations, and third-party rights during development.
+>• No Warranty: The software is provided "as is" without warranty. Audit and test thoroughly before relying on it.
+>• License: Available strictly for noncommercial purposes under the PolyForm Noncommercial License 1.0.0.
+
+
+
 Earlier versions were published under AGPL-3.0; copies obtained under that licence keep it.
