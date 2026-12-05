@@ -80,7 +80,7 @@ Some checks need you: open the item and tap its buttons.
 | Audio > Record & play | `Tone 1 kHz`, `Record 5 s`, `Play`, `Vol -` / `Vol +` | A clear tone from the speaker; your recording played back. The level meters move while recording |
 | Camera > SC2356 | `Live view`, `White bal.`, `Warmer` / `Cooler` | A live picture. `White bal.`: point the camera at white paper; the result is saved on the device |
 | ESP32-C6 > Wi-Fi | `Connect`, `Forget`, `Auto-connect` | Scan → pick a network → type the password → connected, with IP address and time. `Auto-connect` switches between ON (connect at boot, reconnect after a drop; default) and OFF (only with `Connect`); the row above it shows the state, and it is kept across restarts and `Forget` |
-| Removable > microSD | `Speed test`, `Mount` | Speed test writes and reads back 4 MB (about 4.5 / 1.4 MB/s). `Mount` toggles: unmount before pulling the card, mount after inserting one. A card pulled out while the item is open shows "card removed" |
+| Removable > microSD | `Speed test`, `Mount` | Speed test writes and reads back 4 MB (about 4.5 / 1.4 MB/s). `Mount` toggles: unmount before pulling the card, mount after inserting one. A card pulled out while the item is open shows "card removed". At boot the card is mounted by the storage mount manager (NVS `storage`/`sd.auto_mount`, default on) |
 | Display > Panel | Backlight slider | Tap or drag the bar: brightness follows at once (1 … 100 %), kept across restarts |
 | Display > On-screen keys | `Test input`, `Keys -` / `Keys +` | The keyboard opens; `Keys -/+` changes the key size (saved) |
 | Board > I2C bus | `Recover bus` | Forces a bus recovery; all chips should answer again |

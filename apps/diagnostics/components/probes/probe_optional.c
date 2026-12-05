@@ -47,7 +47,7 @@ static void sd_show(int it)
                        (unsigned long long)(i.total_bytes >> 20));
         post_fact(it, "Bus", "SDMMC slot 0, %u-bit @ %lu kHz", i.bus_width, (unsigned long)i.freq_khz);
     } else {
-        post_fact_live(it, "State", "not mounted - insert a card, tap Mount");
+        post_fact_live(it, "State", "%s - insert a card, tap Mount", storage_sd_state_str(storage_sd_state()));
     }
 }
 
@@ -123,12 +123,46 @@ static void act_sd_mount(int it)
     sd_show(it);
 }
 
-/* live hook (item on screen): notice a removed card */
+/* live hook (item on screen, UI task): CMD13 only, never a mount attempt (a missing
+ * card makes card init wait for its timeout). A removed card arrives as EV_GONE. */
 static void sd_live(int it)
 {
-    if (storage_sd_mounted() && storage_sd_check() == ESP_ERR_NOT_FOUND) {
-        post_set(it, POST_NOT_FITTED, "card removed");
-        sd_show(it);
+    (void)it;
+    if (storage_sd_mounted()) {
+        storage_sd_check();
+    }
+}
+
+/* mount manager events: runs in the task that caused them (UI, action or probe task) */
+static void sd_event(storage_sd_event_t ev, void *arg)
+{
+    (void)arg;
+    if (s_sd_it < 0) {
+        return;
+    }
+    if (ev == STORAGE_SD_EV_GONE && storage_sd_state() == STORAGE_SD_NOT_PRESENT) {
+        post_set(s_sd_it, POST_NOT_FITTED, "card removed");
+    } else if (ev == STORAGE_SD_EV_CHANGED) {
+        post_set(s_sd_it, POST_OK, "a different card is mounted");
+    } else if (ev == STORAGE_SD_EV_READY) {
+        post_set(s_sd_it, POST_OK, "mounted at " CONFIG_STORAGE_SD_BASE_PATH);
+    }
+    ESP_LOGI(TAG, "microSD event: %s (state %s)",
+             ev == STORAGE_SD_EV_READY ? "READY" : ev == STORAGE_SD_EV_CHANGED ? "CHANGED" : "GONE",
+             storage_sd_state_str(storage_sd_state()));
+    sd_show(s_sd_it);
+}
+
+/* the mount manager's loop: a card that is inserted gets mounted, one that is pulled
+ * unmounted. Own task: without a card ensure() waits for the card-init timeout. After
+ * an explicit Unmount ensure() does nothing until Mount is tapped. */
+static void sd_manager_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        const storage_sd_state_t st = storage_sd_state();
+        vTaskDelay(pdMS_TO_TICKS(st == STORAGE_SD_READY ? 2000 : 5000));
+        storage_sd_ensure();
     }
 }
 
@@ -142,13 +176,23 @@ void probe_sdcard(void *arg)
     post_action_add(s_sd_it, "Speed test", act_sd_speed);
     post_action_add(s_sd_it, "Mount", act_sd_mount);
     post_set_live(s_sd_it, sd_live);
-    esp_err_t e = storage_sd_mount(NULL);
+    static bool subscribed;                            /* the probe may run again (re-test) */
+    if (!subscribed) {
+        subscribed = storage_sd_on_event(sd_event, NULL) == ESP_OK;
+    }
+    esp_err_t e = storage_sd_ensure();                 /* NVS config + mount if a card is in */
     sd_show(s_sd_it);
+    static bool task_started;
+    if (!task_started) {
+        task_started = xTaskCreate(sd_manager_task, "sd_mgr", 6144, NULL, 2, NULL) == pdPASS;
+    }
     if (e == ESP_OK) {
         storage_sd_info_t i;
         storage_sd_info(&i);
         post_add(G, "microSD", POST_OK, ms_since(t0), "PRESENT %s %llu MB, %llu MB free", i.name,
                  (unsigned long long)(i.capacity_bytes >> 20), (unsigned long long)(i.free_bytes >> 20));
+    } else if (e == ESP_ERR_INVALID_STATE) {
+        post_add(G, "microSD", POST_NOT_FITTED, ms_since(t0), "auto-mount off (NVS storage/sd.auto_mount)");
     } else if (e == ESP_FAIL) {
         post_add(G, "microSD", POST_WARN, ms_since(t0), "card found, no FAT volume (format it on a PC)");
     } else {

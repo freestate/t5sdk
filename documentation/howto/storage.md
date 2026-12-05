@@ -32,7 +32,7 @@ and a file written to and read back from the microSD card, with hot-plug.
 ESP_ERROR_CHECK(tab5_init(NULL));
 ESP_ERROR_CHECK(storage_nvs_init());
 storage_flash_mount(NULL);                 // /data, formatted on the first boot
-if (storage_sd_mount(NULL) == ESP_OK) {    // /sdcard; never formats the card
+if (storage_sd_ensure() == ESP_OK) {       // mounts /sdcard if a card is in; never formats it
     FILE *f = fopen("/sdcard/log.txt", "a");
     fprintf(f, "hello\n");
     fclose(f);
@@ -43,9 +43,22 @@ Everything after the mount is standard C (`fopen`, `fread`, `opendir`, `remove`,
 
 ## 3. Card removed?
 
-The Tab5 has no card-detect pin. Call `storage_sd_check()` every second or two: if the card is
-gone it unmounts and returns `ESP_ERR_NOT_FOUND`; then try `storage_sd_mount()` again later.
-Close your files before calling `storage_sd_unmount()`, and unmount before the user pulls the card.
+The `storage` component owns the card; your app does not mount it. The Tab5 has no card-detect
+pin, so call `storage_sd_ensure()` every second or two from a task of your own (not the UI loop:
+without a card it waits for the card-init timeout). It unmounts a card that stopped answering and
+mounts one that was inserted. To hear about it, subscribe:
+
+```c
+static void on_card(storage_sd_event_t ev, void *arg)
+{
+    // STORAGE_SD_EV_READY, STORAGE_SD_EV_CHANGED (a different card), STORAGE_SD_EV_GONE
+}
+storage_sd_on_event(on_card, NULL);
+```
+
+For a "safe to remove" button call `storage_sd_unmount()` after closing your files: `ensure()` then
+leaves the card alone until `storage_sd_mount()` is called. Auto-mount and the bus clock are
+runtime settings in NVS (`storage_sd_config_set()`). `examples/sd_files` shows the whole loop.
 
 ## Good to know
 

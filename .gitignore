@@ -31,3 +31,7 @@ backup/
 
 # graphify knowledge graph (generated locally)
 graphify-out/
+
+# local tooling
+.claude/
+compile_commands.json

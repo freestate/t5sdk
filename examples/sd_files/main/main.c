@@ -8,8 +8,9 @@
  *   /data     internal flash: a boot counter that survives restarts
  *   /sdcard   microSD: card info, write + read back a file, list the root
  *
- * The Tab5 has no card-detect pin: every 2 s storage_sd_check() asks the card,
- * unmounts it when it is gone and mounts again when a card is back.
+ * The storage component owns the card: every 2 s storage_sd_ensure() mounts a card
+ * that appeared and unmounts one that was pulled (the Tab5 has no card-detect pin,
+ * ensure() asks the card). The event callback says what happened.
  * Output goes to the serial log (idf.py monitor).
  */
 #include <dirent.h>
@@ -75,6 +76,19 @@ static void use_card(void)
     }
 }
 
+static volatile bool s_new_card;
+
+/* runs inside storage_sd_ensure(), in app_main's task */
+static void on_card(storage_sd_event_t ev, void *arg)
+{
+    (void)arg;
+    switch (ev) {
+    case STORAGE_SD_EV_READY:   ESP_LOGI(TAG, "card ready");             s_new_card = true; break;
+    case STORAGE_SD_EV_CHANGED: ESP_LOGI(TAG, "a different card is in"); s_new_card = true; break;
+    case STORAGE_SD_EV_GONE:    ESP_LOGW(TAG, "card removed");           break;
+    }
+}
+
 void app_main(void)
 {
     ESP_ERROR_CHECK(tab5_init(NULL));
@@ -84,13 +98,12 @@ void app_main(void)
         boot_counter();
     }
 
+    storage_sd_on_event(on_card, NULL);
     for (;;) {
-        if (!storage_sd_mounted()) {
-            if (storage_sd_mount(NULL) == ESP_OK) {
-                use_card();
-            }
-        } else if (storage_sd_check() == ESP_ERR_NOT_FOUND) {
-            ESP_LOGW(TAG, "card removed");
+        storage_sd_ensure();                            /* mount / notice removal */
+        if (s_new_card) {
+            s_new_card = false;
+            use_card();
         }
         vTaskDelay(pdMS_TO_TICKS(2000));
     }

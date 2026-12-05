@@ -31,6 +31,7 @@ extern "C" {
 typedef struct {
     bool mounted;
     char name[8];             /* card product name (CID) */
+    uint32_t serial;          /* card serial number (CID): tells two cards apart */
     uint64_t capacity_bytes;  /* card size */
     uint64_t total_bytes;     /* FAT volume size */
     uint64_t free_bytes;
@@ -49,6 +50,55 @@ esp_err_t storage_sd_info(storage_sd_info_t *info);
 /** Is the mounted card still there? If it stopped answering (removed), it is unmounted and
  *  ESP_ERR_NOT_FOUND is returned. ESP_ERR_INVALID_STATE if nothing is mounted. */
 esp_err_t storage_sd_check(void);
+
+/* ---- microSD mount manager -------------------------------------------------
+ * The storage component owns the card: apps call storage_sd_ensure() (e.g. every
+ * 1-2 s, or before they open a file) and use plain paths under the base path.
+ * The manager mounts a card that appears, unmounts one that stopped answering and
+ * tells subscribers what happened. storage_sd_mount()/_unmount() stay available for
+ * an explicit user action ("Unmount - safe to remove"): after storage_sd_unmount()
+ * ensure() leaves the card alone until storage_sd_mount() is called again.
+ */
+
+typedef enum {
+    STORAGE_SD_UNMOUNTED = 0,  /* not tried yet, or unmounted on purpose (storage_sd_unmount) */
+    STORAGE_SD_NOT_PRESENT,    /* no card answers, or the mounted card stopped answering */
+    STORAGE_SD_READY,          /* mounted at the base path */
+    STORAGE_SD_FAULT,          /* a card answers but cannot be mounted (no FAT volume, exFAT, ...) */
+} storage_sd_state_t;
+
+typedef enum {
+    STORAGE_SD_EV_READY,       /* a card is mounted (first card, or the same card again) */
+    STORAGE_SD_EV_CHANGED,     /* a card is mounted and it is not the card mounted before */
+    STORAGE_SD_EV_GONE,        /* the mount is gone: card removed or unmounted */
+} storage_sd_event_t;
+
+/** Runs in the task that called ensure()/check()/mount()/unmount(), outside the storage
+ *  lock (it may call storage_sd_info()). Keep it short. */
+typedef void (*storage_sd_cb_t)(storage_sd_event_t ev, void *arg);
+
+typedef struct {
+    bool auto_mount;           /* false: ensure() does nothing (NVS "sd.auto_mount") */
+    uint32_t freq_khz;         /* bus clock for the next mount, 400..40000 (NVS "sd.freq_khz") */
+} storage_sd_config_t;
+
+/** Mount if needed: mounted → CMD13 check (a removed card is unmounted, GONE); not mounted →
+ *  try to mount (READY or CHANGED). Idempotent and cheap while the card is mounted.
+ *  ESP_OK when mounted on return; ESP_ERR_INVALID_STATE after storage_sd_unmount() or with
+ *  auto_mount off; otherwise the mount error (ESP_ERR_TIMEOUT no card, ESP_FAIL no FAT). */
+esp_err_t storage_sd_ensure(void);
+storage_sd_state_t storage_sd_state(void);
+const char *storage_sd_state_str(storage_sd_state_t s);
+/** Subscribe to card events (up to 4 subscribers). ESP_ERR_NO_MEM when full. */
+esp_err_t storage_sd_on_event(storage_sd_cb_t cb, void *arg);
+/** Load the NVS overrides (namespace "storage") over the Kconfig defaults; needs
+ *  storage_nvs_init(). Without NVS the defaults stay and the NVS error is returned.
+ *  ensure() calls it once by itself. Takes effect at the next mount. */
+esp_err_t storage_sd_config_apply(void);
+void storage_sd_config_get(storage_sd_config_t *cfg);
+/** Validate, store in NVS and apply (next mount). ESP_ERR_INVALID_ARG out of range. */
+esp_err_t storage_sd_config_set(const storage_sd_config_t *cfg);
+
 
 /* ---- internal flash (LittleFS) -------------------------------------------- */
 

@@ -146,7 +146,7 @@ Some need extra lines in `sdkconfig.defaults` — copy them from
 |---|---|---|
 | `audio` | `audio_init()`, `audio_write()`, `audio_read()` | — |
 | `camera` | `camera_init()`, `camera_start()`, `camera_grab()` | The "Camera" block. The IPA path is relative to **your** project: point it at `$T5SDK_PATH/components/camera/ipa/sc202cs_tab5.json` |
-| `storage` | `storage_sd_mount()`, `storage_flash_mount()`, `storage_nvs_init()` | `CONFIG_FATFS_LFN_HEAP=y`; with camera + Wi-Fi `CONFIG_VFS_MAX_COUNT=16`; a LittleFS partition for `/data` ([howto/storage.md](howto/storage.md)) |
+| `storage` | `storage_sd_ensure()`, `storage_flash_mount()`, `storage_nvs_init()` | `CONFIG_FATFS_LFN_HEAP=y`; with camera + Wi-Fi `CONFIG_VFS_MAX_COUNT=16`; a LittleFS partition for `/data` ([howto/storage.md](howto/storage.md)) |
 | `net` (Wi-Fi) | `nvs_flash_init()`, then `net_service_start()`, `net_connect()` | The "Wi-Fi via ESP32-C6" block, including `CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n` (the build stops without it) |
 
 Step-by-step recipes with examples: [howto/](howto/README.md). Which function does what: [API.md](API.md). What each component expects, and its caveats: the

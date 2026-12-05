@@ -22,7 +22,7 @@ without a bound.
 | Get camera frames | `camera` | `camera_init()`, `camera_start()`, `camera_grab()` |
 | Connect to Wi-Fi | `net` | `net_service_start()` or `net_connect()` |
 | Get the correct time | `systime` | `systime_init()`, `systime_sync_ntp()` |
-| Store files (microSD, internal flash) | `storage` | `storage_sd_mount()`, `storage_flash_mount()`, then `fopen()` |
+| Store files (microSD, internal flash) | `storage` | `storage_sd_ensure()`, `storage_flash_mount()`, then `fopen()` |
 | Initialise NVS | `storage` | `storage_nvs_init()` |
 | Switch a 5 V output (Grove, USB-A) | `board` | `board_rail_set()` |
 | Talk to a chip on the internal I2C bus | `board` | `board_i2c_read_reg()`, `board_i2c_write_reg()` |
@@ -123,6 +123,7 @@ Linking `net` adds esp_hosted to the app, which starts SDIO at boot — see
 | Group | Functions |
 |---|---|
 | microSD (FAT) | `storage_sd_mount()`, `storage_sd_unmount()`, `storage_sd_mounted()`, `storage_sd_info()`, `storage_sd_check()` |
+| microSD mount manager | `storage_sd_ensure()`, `storage_sd_state()`, `storage_sd_state_str()`, `storage_sd_on_event()`, `storage_sd_config_get()`, `storage_sd_config_set()`, `storage_sd_config_apply()` |
 | Internal flash (LittleFS) | `storage_flash_mount()`, `storage_flash_unmount()`, `storage_flash_mounted()`, `storage_flash_info()` |
 | NVS | `storage_nvs_init()` |
 

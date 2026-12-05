@@ -102,7 +102,7 @@ Shared hardware has exactly one owner, and the owner is visible in the API.
 | Keyboard bus (I2C1, G0/G1) | the `kbd` task | Characters through a queue: `kbd_read()` |
 | SDIO + C6 RESET | esp_hosted (after `board_c6_power_on()`) | `net_*()` or the standard `esp_wifi` API |
 | SDMMC controller (slot 0 microSD, slot 1 C6) | shared | Slot init/release under `board_sdmmc_lock()` (`storage`, `net`); each releases only its own slot |
-| VFS (`/sdcard`, `/data`) | `storage` | Standard C file I/O |
+| VFS (`/sdcard`, `/data`) | `storage` | Standard C file I/O; the microSD mount lifecycle belongs to `storage` (`storage_sd_ensure()`, events via `storage_sd_on_event()`) |
 | I2S | `audio` | `audio_read()` / `audio_write()` |
 | Frame buffers | `display` | `display_flip()`, `display_blit()`; LVGL through `tab5_lvgl` |
 
