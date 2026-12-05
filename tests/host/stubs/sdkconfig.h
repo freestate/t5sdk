@@ -1,0 +1,23 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
+ * Host stub of sdkconfig.h - values mirror the Kconfig defaults of the
+ * components (kbd, imu, systime).
+ */
+#pragma once
+
+/* kbd (components/kbd/Kconfig, defaults) */
+#define CONFIG_KBD_POLL_MS        30
+#define CONFIG_KBD_PRESENCE_MS    1000
+#define CONFIG_KBD_I2C_ADDR       0x16
+#define CONFIG_TAB5_I2C_XFER_TIMEOUT_MS 1000
+
+/* imu (components/imu/Kconfig, defaults) */
+#define CONFIG_IMU_LOG_ACCEL      0
+#define CONFIG_IMU_ORIENT_SETTLE_MS 600
+
+/* systime (components/systime/Kconfig, defaults) */
+#define CONFIG_SYSTIME_TZ         "UTC"
+#define CONFIG_SYSTIME_NTP_SERVER "pool.ntp.org"

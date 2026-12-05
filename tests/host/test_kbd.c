@@ -1,0 +1,194 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
+/*
+ * Host unit test for components/kbd/kbd.c — the pure key-mapping logic
+ * (deliver: printable / special-name / modifier-drop / unknown-drop) and the
+ * queue read/flush path. No hardware: kbd.c's FreeRTOS/i2c/gpio calls resolve
+ * to the functional fakes in tests/host/stubs/; the kbd chip is modelled as a
+ * register file the fakes read/write.
+ *
+ * Testable logic under the hood:
+ *   deliver(mod, str, len):
+ *     - len==1            -> the printable char is queued
+ *     - name in k_names[] -> mapped to its KBD_KEY_* code and queued
+ *     - mod != 0          -> dropped (mod+letter chords)
+ *     - unknown name      -> dropped
+ */
+#include "mini_test.h"
+
+#include <stdint.h>
+#include <string.h>
+
+#include "esp_err.h"
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+
+/* ---- gpio fakes --------------------------------------------------------- */
+static int gpio_lvl[64];
+esp_err_t gpio_config(const gpio_config_t *cfg) { (void)cfg; return ESP_OK; }
+esp_err_t gpio_install_isr_service(int flags) { (void)flags; return ESP_OK; }
+esp_err_t gpio_isr_handler_add(gpio_num_t n, gpio_isr_t f, void *arg) { (void)n; (void)f; (void)arg; return ESP_OK; }
+
+/* ---- FreeRTOS task fakes: kbd_init() links, the task never runs on host - */
+BaseType_t xTaskCreate(void (*fn)(void *), const char *name, uint32_t depth, void *p, unsigned int prio, TaskHandle_t *h)
+{
+    (void)fn; (void)name; (void)depth; (void)p; (void)prio;
+    if (h) *h = (TaskHandle_t)1;
+    return pdPASS;
+}
+BaseType_t ulTaskNotifyTake(BaseType_t clear, TickType_t wait) { (void)clear; (void)wait; return 0; }
+BaseType_t xTaskNotifyGive(TaskHandle_t t) { (void)t; return pdPASS; }
+void vTaskNotifyGiveFromISR(TaskHandle_t t, BaseType_t *woken) { (void)t; if (woken) *woken = pdFALSE; }
+
+/* ---- board fake: bus recovery always succeeds --------------------------- */
+bool board_i2c_bus_recover(gpio_num_t sda, gpio_num_t scl) { (void)sda; (void)scl; return true; }
+int gpio_get_level(gpio_num_t n) { return gpio_lvl[n]; }
+
+/* ---- i2c fakes (kbd chip register model) -------------------------------- */
+static uint8_t kbd_regs[0x60];
+static int kbd_ack = 1; /* keyboard ACKs its address (present) */
+esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *cfg, i2c_master_bus_handle_t *out) { (void)cfg; *out = (i2c_master_bus_handle_t)1; return ESP_OK; }
+esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t b, const i2c_device_config_t *c, i2c_master_dev_handle_t *out) { (void)b; (void)c; *out = (i2c_master_dev_handle_t)1; return ESP_OK; }
+esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d) { (void)d; return ESP_OK; }
+esp_err_t i2c_master_probe(i2c_master_bus_handle_t b, uint16_t a, int t) { (void)b; (void)a; (void)t; return kbd_ack ? ESP_OK : ESP_ERR_TIMEOUT; }
+esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t b) { (void)b; return ESP_OK; }
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t d, const uint8_t *tx, size_t len, uint32_t t)
+{
+    (void)d; (void)t;
+    if (len >= 2) kbd_regs[tx[0]] = tx[1]; /* single-byte write: reg,value */
+    return ESP_OK;
+}
+esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t d, const uint8_t *tx, size_t tx_len, uint8_t *rx, size_t rx_len, uint32_t t)
+{
+    (void)d; (void)t;
+    for (size_t i = 0; i < rx_len; i++) rx[i] = kbd_regs[tx[0] + i]; /* sequential read */
+    return ESP_OK;
+}
+
+/* Pull kbd.c in: its statics (s_q, s_present, s_changes, deliver, ...) become
+ * directly testable, and its function definitions resolve against the fakes above. */
+#include "../../components/kbd/kbd.c"
+
+static void test_deliver_printable(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    deliver(0, (const uint8_t *)"y", 1);
+    char buf[16] = { 0 };
+    int n = kbd_read(buf, 16);
+    TEST_EQ(n, 1);
+    TEST_EQ((int)buf[0], (int)'y');
+}
+
+static void test_deliver_backspace(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    deliver(0, (const uint8_t *)"backspace", 9);
+    char buf[16] = { 0 };
+    int n = kbd_read(buf, 16);
+    TEST_EQ(n, 1);
+    TEST_EQ((int)buf[0], (int)KBD_KEY_BACKSPACE);
+}
+
+static void test_deliver_enter_esc_tab(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    deliver(0, (const uint8_t *)"enter", 5);
+    deliver(0, (const uint8_t *)"esc", 3);
+    deliver(0, (const uint8_t *)"tab", 3);
+    char buf[16] = { 0 };
+    int n = kbd_read(buf, 16);
+    TEST_EQ(n, 3);
+    TEST_EQ((int)buf[0], (int)KBD_KEY_ENTER);
+    TEST_EQ((int)buf[1], (int)KBD_KEY_ESC);
+    TEST_EQ((int)buf[2], (int)KBD_KEY_TAB);
+}
+
+static void test_deliver_modifier_dropped(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    deliver(1, (const uint8_t *)"c", 1); /* Ctrl+c: modifier chord, dropped */
+    char buf[16] = { 0 };
+    TEST_EQ(kbd_read(buf, 16), 0);
+}
+
+static void test_deliver_unknown_dropped(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    deliver(0, (const uint8_t *)"notakey", 7);
+    char buf[16] = { 0 };
+    TEST_EQ(kbd_read(buf, 16), 0);
+}
+
+static void test_flush(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    deliver(0, (const uint8_t *)"a", 1);
+    deliver(0, (const uint8_t *)"b", 1);
+    kbd_flush();
+    char buf[16] = { 0 };
+    TEST_EQ(kbd_read(buf, 16), 0);
+}
+
+static void test_read_preserves_order(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    deliver(0, (const uint8_t *)"h", 1);
+    deliver(0, (const uint8_t *)"i", 1);
+    char buf[16] = { 0 };
+    int n = kbd_read(buf, 16);
+    TEST_EQ(n, 2);
+    TEST_EQ((int)buf[0], (int)'h');
+    TEST_EQ((int)buf[1], (int)'i');
+}
+
+static void test_read_respects_max(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    deliver(0, (const uint8_t *)"a", 1);
+    deliver(0, (const uint8_t *)"b", 1);
+    /* max counts the NUL terminator (kbd.h): room for one key; the rest stays queued */
+    char buf[2] = { 'x', 'x' };
+    int n = kbd_read(buf, 2);
+    TEST_EQ(n, 1);
+    TEST_EQ((int)buf[0], (int)'a');
+    TEST_EQ((int)buf[1], 0);
+    n = kbd_read(buf, 2);
+    TEST_EQ(n, 1);
+    TEST_EQ((int)buf[0], (int)'b');
+}
+
+static void test_presence(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    s_present = false;
+    s_changes = 0;
+    s_dev = NULL;
+    s_bus = (i2c_master_bus_handle_t)1;
+    set_present(true);
+    TEST_TRUE(kbd_present());
+    TEST_EQ(kbd_presence_changes(), 1);
+    set_present(false);
+    TEST_FALSE(kbd_present());
+    TEST_EQ(kbd_presence_changes(), 2);
+}
+
+int main(void)
+{
+    SUITE("test_kbd");
+    test_deliver_printable();
+    test_deliver_backspace();
+    test_deliver_enter_esc_tab();
+    test_deliver_modifier_dropped();
+    test_deliver_unknown_dropped();
+    test_flush();
+    test_read_preserves_order();
+    test_read_respects_max();
+    test_presence();
+    TALLY("test_kbd");
+}
