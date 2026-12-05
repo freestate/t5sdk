@@ -1,0 +1,10 @@
+# Give clangd the same include picture the host unit tests build with:
+# the stub tree first (shadows ESP-IDF headers), then the real component
+# headers the production .c files are #included into.
+CompileFlags:
+  Add:
+    - -Itests/host/stubs
+    - -Icomponents/board/include
+    - -Icomponents/kbd/include
+    - -include
+    - tests/host/stubs/sdkconfig.h
