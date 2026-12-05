@@ -10,6 +10,7 @@
 | `storage_sd_state()`, `storage_sd_state_str()` | `UNMOUNTED` (not tried, or unmounted on purpose) · `NOT_PRESENT` · `READY` · `FAULT` (card answers, no usable FAT volume) |
 | `storage_sd_on_event(cb, arg)` | Up to 4 subscribers: `STORAGE_SD_EV_READY`, `EV_CHANGED` (a different card than before, by CID), `EV_GONE`. Runs in the task that called ensure/check/mount/unmount, outside the storage lock |
 | `storage_sd_config_get/set()`, `storage_sd_config_apply()` | Runtime settings in NVS (namespace `storage`): `sd.auto_mount` (default on), `sd.freq_khz` (default `CONFIG_STORAGE_SD_FREQ_KHZ`). Used at the next mount; `ensure()` loads them once by itself |
+| `storage_sd_raw_begin(&card)`, `storage_sd_raw_end(remount)` | Raw card access for maintenance tools (`sd_manage` format), not for apps: brings the card up without mounting it (also a factory exFAT card), refuses while mounted, blocks `ensure()` until released; `raw_end(true)` mounts again through the manager |
 | `storage_flash_mount(path)` | LittleFS on partition `CONFIG_STORAGE_FLASH_PARTITION` (`storage`) at `path` (NULL = `/data`); formats an empty partition on the first mount (LittleFS logs "Corrupted dir pair" once — expected). `ESP_ERR_NOT_FOUND` without the partition |
 | `storage_flash_info(&total, &used)` | |
 | `storage_nvs_init()` | `nvs_flash_init()`, erases and retries when the partition is full or from a newer format |

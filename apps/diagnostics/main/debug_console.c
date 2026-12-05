@@ -15,6 +15,9 @@
  *   bench            time a footer update and a full render
  *   cancel           ask the running action to stop
  *   netdrop          force a Wi-Fi disconnect (tests auto-reconnect)
+ *   sd info          microSD state, card (CSD) size, FAT size / free
+ *   sd format --confirm   WIPE the card: fresh MBR + FAT32, then re-mount (own task;
+ *                    refused while the card is mounted: unmount first)
  *   restart          esp_restart()
  */
 #include <stdio.h>
@@ -33,11 +36,44 @@
 #include "freertos/task.h"
 #include "esp_wifi.h"
 #include "hal/usb_serial_jtag_ll.h"
+#include "storage.h"
+#include "sd_manage.h"
 
 static const char *TAG = "console";
 static char s_line[64];
 static int s_len;
 static int s_tap_x = -1, s_tap_y = -1;
+
+static volatile bool s_formatting;
+
+static void sd_info_log(void)
+{
+    storage_sd_info_t i;
+    ESP_LOGI(TAG, "sd: state %s", storage_sd_state_str(storage_sd_state()));
+    if (storage_sd_info(&i) == ESP_OK) {
+        ESP_LOGI(TAG, "sd: '%s' serial %08lx, card %llu B (%.1f GiB, CSD), FAT %.1f GiB, free %.1f GiB, %u-bit @ %lu kHz",
+                 i.name, (unsigned long)i.serial, (unsigned long long)i.capacity_bytes, i.capacity_bytes / 1073741824.0,
+                 i.total_bytes / 1073741824.0, i.free_bytes / 1073741824.0, i.bus_width, (unsigned long)i.freq_khz);
+    }
+}
+
+/* runs for minutes on a big card: never in the UI loop */
+static void sd_format_task(void *arg)
+{
+    (void)arg;
+    sdm_format_result_t r;
+    esp_err_t e = sdm_format(SDM_CONFIRM_WIPE, &r);
+    if (e == ESP_OK) {
+        ESP_LOGI(TAG, "sd format: OK in %lu ms, card %.1f GiB, FAT32 volume %.1f GiB, re-mount %s",
+                 (unsigned long)r.duration_ms, r.capacity_bytes / 1073741824.0, r.total_bytes / 1073741824.0,
+                 esp_err_to_name(r.remount));
+        sd_info_log();
+    } else {
+        ESP_LOGE(TAG, "sd format: FAILED %s", esp_err_to_name(e));
+    }
+    s_formatting = false;
+    vTaskDelete(NULL);
+}
 
 static void run(char *cmd)
 {
@@ -110,11 +146,29 @@ static void run(char *cmd)
     } else if (!strcmp(argv[0], "cancel")) {
         post_action_cancel();
         ESP_LOGI(TAG, "cancel requested");
+    } else if (!strcmp(argv[0], "sd") && argc >= 2 && !strcmp(argv[1], "info")) {
+        sd_info_log();
+    } else if (!strcmp(argv[0], "sd") && argc >= 2 && !strcmp(argv[1], "format")) {
+        if (argc < 3 || strcmp(argv[2], "--confirm")) {
+            ESP_LOGW(TAG, "sd format WIPES THE WHOLE CARD. To go on: sd format --confirm");
+        } else if (storage_sd_mounted()) {
+            ESP_LOGW(TAG, "sd format refused: the card is mounted - unmount it first (microSD > Mount)");
+        } else if (s_formatting) {
+            ESP_LOGW(TAG, "sd format: already running");
+        } else {
+            s_formatting = true;
+            if (xTaskCreate(sd_format_task, "sd_format", 6144, NULL, 2, NULL) != pdPASS) {
+                s_formatting = false;
+                ESP_LOGE(TAG, "sd format: no memory for the task");
+            } else {
+                ESP_LOGW(TAG, "sd format: started");
+            }
+        }
     } else if (!strcmp(argv[0], "restart")) {
         ESP_LOGW(TAG, "restart requested");
         esp_restart();
     } else {
-        ESP_LOGW(TAG, "commands: items | show <item> | act <item> <k> | rot l|p | tasks | bench | cancel | netdrop | tap <x> <y> | restart");
+        ESP_LOGW(TAG, "commands: items | show <item> | act <item> <k> | rot l|p | tasks | bench | cancel | netdrop | sd info | sd format --confirm | tap <x> <y> | restart");
     }
 }
 

@@ -21,6 +21,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
+#include "sd_protocol_types.h"   /* sdmmc_card_t */
 
 #ifdef __cplusplus
 extern "C" {
@@ -99,6 +100,18 @@ void storage_sd_config_get(storage_sd_config_t *cfg);
 /** Validate, store in NVS and apply (next mount). ESP_ERR_INVALID_ARG out of range. */
 esp_err_t storage_sd_config_set(const storage_sd_config_t *cfg);
 
+/* ---- raw card access (maintenance tools: sd_manage format / tests) ----------
+ * Exclusive access to the card without a file system, e.g. to format a factory exFAT
+ * card that never mounts. Not for apps.
+ */
+
+/** Power the card and initialise slot 0 + the card, without mounting. Refuses while the card
+ *  is mounted (ESP_ERR_INVALID_STATE: unmount first) or another raw session is open. Until
+ *  storage_sd_raw_end() ensure() / mount() return ESP_ERR_INVALID_STATE at once. */
+esp_err_t storage_sd_raw_begin(sdmmc_card_t **card);
+/** Release slot 0 and the card power. remount: then mount through the manager (clears a
+ *  storage_sd_unmount() hold; events as for ensure()) and return its result. */
+esp_err_t storage_sd_raw_end(bool remount);
 
 /* ---- internal flash (LittleFS) -------------------------------------------- */
 

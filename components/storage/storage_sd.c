@@ -38,6 +38,8 @@ static sd_pwr_ctrl_handle_t s_pwr;
 static char s_base[24];
 
 static storage_sd_state_t s_state = STORAGE_SD_UNMOUNTED;
+static bool s_raw;                         /* raw session open (storage_sd_raw_begin) */
+static sdmmc_card_t s_raw_card;
 static bool s_held;                        /* storage_sd_unmount() called: ensure() leaves the card alone */
 static bool s_cfg_loaded;
 static storage_sd_config_t s_cfg = { .auto_mount = true, .freq_khz = CONFIG_STORAGE_SD_FREQ_KHZ };
@@ -158,31 +160,43 @@ static esp_err_t config_load(void)
     return ESP_OK;
 }
 
-/* called with lock() held; s_card == NULL */
-static esp_err_t do_mount(pending_t *p)
+/* called with lock() held: LDO on, host + slot config for slot 0 */
+static esp_err_t power_and_config(sdmmc_host_t *host, sdmmc_slot_config_t *slot)
 {
     const sd_pwr_ctrl_ldo_config_t ldo = { .ldo_chan_id = TAB5_SD_PWR_LDO_CHAN };
     esp_err_t e = sd_pwr_ctrl_new_on_chip_ldo(&ldo, &s_pwr);
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "LDO_VO%d: %s", TAB5_SD_PWR_LDO_CHAN, esp_err_to_name(e));
         s_pwr = NULL;
+        return e;
+    }
+    *host = (sdmmc_host_t)SDMMC_HOST_DEFAULT();       /* deinit_p: releases slot 0 only */
+    host->slot = SDMMC_HOST_SLOT_0;
+    host->max_freq_khz = (int)s_cfg.freq_khz;
+    host->pwr_ctrl_handle = s_pwr;
+    *slot = (sdmmc_slot_config_t)SDMMC_SLOT_CONFIG_DEFAULT();
+    slot->clk = TAB5_SD_CLK;
+    slot->cmd = TAB5_SD_CMD;
+    slot->d0 = TAB5_SD_D0;
+    slot->d1 = TAB5_SD_D1;
+    slot->d2 = TAB5_SD_D2;
+    slot->d3 = TAB5_SD_D3;
+    slot->d4 = slot->d5 = slot->d6 = slot->d7 = GPIO_NUM_NC;
+    slot->width = 4;
+    slot->flags = SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+    return ESP_OK;
+}
+
+/* called with lock() held; s_card == NULL */
+static esp_err_t do_mount(pending_t *p)
+{
+    sdmmc_host_t host;
+    sdmmc_slot_config_t slot;
+    esp_err_t e = power_and_config(&host, &slot);
+    if (e != ESP_OK) {
         s_state = STORAGE_SD_FAULT;
         return e;
     }
-    sdmmc_host_t host = SDMMC_HOST_DEFAULT();          /* deinit_p: releases slot 0 only */
-    host.slot = SDMMC_HOST_SLOT_0;
-    host.max_freq_khz = (int)s_cfg.freq_khz;
-    host.pwr_ctrl_handle = s_pwr;
-    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
-    slot.clk = TAB5_SD_CLK;
-    slot.cmd = TAB5_SD_CMD;
-    slot.d0 = TAB5_SD_D0;
-    slot.d1 = TAB5_SD_D1;
-    slot.d2 = TAB5_SD_D2;
-    slot.d3 = TAB5_SD_D3;
-    slot.d4 = slot.d5 = slot.d6 = slot.d7 = GPIO_NUM_NC;
-    slot.width = 4;
-    slot.flags = SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
     const esp_vfs_fat_sdmmc_mount_config_t mc = {
         .format_if_mount_failed = false,               /* never erase a user's card */
         .max_files = CONFIG_STORAGE_SD_MAX_FILES,
@@ -242,7 +256,7 @@ esp_err_t storage_sd_mount(const char *base_path)
     ESP_RETURN_ON_FALSE(lock(), ESP_ERR_TIMEOUT, TAG, "busy");
     pending_t p = { 0 };
     esp_err_t e = ESP_ERR_INVALID_STATE;
-    if (!s_card) {
+    if (!s_card && !s_raw) {
         if (!s_cfg_loaded) {
             config_load();
         }
@@ -319,7 +333,9 @@ esp_err_t storage_sd_ensure(void)
     if (!s_cfg_loaded) {
         config_load();                                 /* without NVS: Kconfig defaults, retried next time */
     }
-    if (s_held || !s_cfg.auto_mount) {
+    if (s_raw) {
+        e = ESP_ERR_INVALID_STATE;                     /* maintenance tool owns the card */
+    } else if (s_held || !s_cfg.auto_mount) {
         e = s_card ? ESP_OK : ESP_ERR_INVALID_STATE;   /* a mount made by hand stays usable */
     } else {
         e = s_card ? do_check(&p) : ESP_ERR_NOT_FOUND;
@@ -411,3 +427,79 @@ esp_err_t storage_sd_config_set(const storage_sd_config_t *cfg)
     return e;
 }
 
+esp_err_t storage_sd_raw_begin(sdmmc_card_t **card)
+{
+    ESP_RETURN_ON_FALSE(card, ESP_ERR_INVALID_ARG, TAG, "card");
+    ESP_RETURN_ON_FALSE(lock(), ESP_ERR_TIMEOUT, TAG, "busy");
+    esp_err_t e = ESP_ERR_INVALID_STATE;
+    if (s_card) {
+        ESP_LOGW(TAG, "raw access refused: %s is mounted (unmount first)", s_base);
+    } else if (s_raw) {
+        ESP_LOGW(TAG, "raw access refused: another session is open");
+    } else {
+        if (!s_cfg_loaded) {
+            config_load();
+        }
+        sdmmc_host_t host;
+        sdmmc_slot_config_t slot;
+        e = power_and_config(&host, &slot);
+        if (e == ESP_OK) {
+            if (!board_sdmmc_lock(LOCK_MS)) {
+                e = ESP_ERR_TIMEOUT;
+            } else {
+                e = host.init();                       /* no-op if the C6 slot already started it */
+                if (e == ESP_OK) {
+                    e = sdmmc_host_init_slot(SDMMC_HOST_SLOT_0, &slot);
+                    if (e == ESP_OK) {
+                        e = sdmmc_card_init(&host, &s_raw_card);
+                        if (e != ESP_OK) {
+                            sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_0);
+                        }
+                    }
+                }
+                board_sdmmc_unlock();
+            }
+            if (e != ESP_OK) {
+                ESP_LOGW(TAG, "raw card init: %s", esp_err_to_name(e));
+                release();                             /* LDO off */
+            }
+        }
+        if (e == ESP_OK) {
+            s_raw = true;
+            *card = &s_raw_card;
+            ESP_LOGI(TAG, "raw session: '%s' %llu sectors of %d B", s_raw_card.cid.name,
+                     (unsigned long long)s_raw_card.csd.capacity, s_raw_card.csd.sector_size);
+        }
+    }
+    unlock();
+    return e;
+}
+
+esp_err_t storage_sd_raw_end(bool remount)
+{
+    ESP_RETURN_ON_FALSE(lock(), ESP_ERR_TIMEOUT, TAG, "busy");
+    pending_t p = { 0 };
+    esp_err_t e = ESP_ERR_INVALID_STATE;
+    if (s_raw) {
+        if (board_sdmmc_lock(LOCK_MS)) {
+            sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_0);
+            board_sdmmc_unlock();
+            release();                                 /* LDO off */
+            s_raw = false;
+            s_state = STORAGE_SD_UNMOUNTED;
+            e = ESP_OK;
+            if (remount) {
+                s_held = false;
+                if (!s_base[0]) {
+                    strlcpy(s_base, CONFIG_STORAGE_SD_BASE_PATH, sizeof(s_base));
+                }
+                e = do_mount(&p);
+            }
+        } else {
+            e = ESP_ERR_TIMEOUT;                       /* session stays open: retry */
+        }
+    }
+    unlock();
+    deliver(&p);
+    return e;
+}

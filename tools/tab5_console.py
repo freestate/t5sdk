@@ -7,9 +7,11 @@ Opening the port resets the Tab5; the script waits for "POST complete",
 sends the commands and saves everything it received.
 
   tools/tab5_console.py [-p PORT] [-o LOG] [-t SECS] CMD ...
-    CMD: a console command (items, show 13, act 5 0, bench, cancel, netdrop, restart, tap X Y)
+    CMD: a console command (items, show 13, act 5 0, bench, cancel, netdrop, restart, tap X Y,
+         "sd info", "sd format --confirm" - WIPES the microSD; quote commands with spaces)
          sleep:N   keep reading for N seconds
-         wait:TEXT keep reading until TEXT appears (max 60 s)
+         wait:TEXT keep reading until TEXT appears in new output (max 60 s)
+         waitlong:SECS:TEXT  the same with a longer limit (e.g. waitlong:900:"sd format:")
 """
 import argparse, sys, time
 import serial
@@ -33,9 +35,10 @@ def pump(secs):
     while time.time() < end:
         buf.extend(s.read(4096))
 
-def wait_for(text, limit=60):
+def wait_for(text, limit=60, since=0):
+    """read until text appears in the output received after offset since"""
     end = time.time() + limit
-    while text.encode() not in buf and time.time() < end:
+    while text.encode() not in buf[since:] and time.time() < end:
         buf.extend(s.read(4096))
 
 if not a.no_wait:
@@ -44,8 +47,11 @@ if not a.no_wait:
 for c in a.cmds:
     if c.startswith("sleep:"):
         pump(float(c[6:]))
+    elif c.startswith("waitlong:"):
+        secs, text = c[9:].split(":", 1)
+        wait_for(text, float(secs), len(buf))      # only output from now on
     elif c.startswith("wait:"):
-        wait_for(c[5:])
+        wait_for(c[5:], since=len(buf))
     else:
         s.write((c + "\n").encode())
         pump(0.5)
