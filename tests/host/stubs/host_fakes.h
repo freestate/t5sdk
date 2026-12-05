@@ -1,3 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
 /* Host fakes for the one hardware path the tests exercise. Declared here
    (before the stub inline functions that call them) and defined by each
    test. */

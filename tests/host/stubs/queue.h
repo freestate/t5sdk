@@ -1,3 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
 #pragma once
 #include "FreeRTOS.h"
 typedef void *QueueHandle_t;

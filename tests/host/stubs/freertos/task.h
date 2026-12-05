@@ -1,3 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Akisa
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ */
 /* Minimal FreeRTOS task.h stub (functional). Signatures match what kbd.c uses:
    ulTaskNotifyTake(xReceiveMessage, xBlockTime), xTaskNotifyGive(task), and
    vTaskNotifyGiveFromISR(task, &woken). */
