@@ -45,6 +45,21 @@ fails on a build error, an **unknown Kconfig symbol** (a renamed option is other
 ignored), a compiler warning in our code, or a changed `dependencies.lock`. It also checks that
 `net` refuses to build with esp_hosted's auto-start on ([hardware trap #2](documentation/HARDWARE_TRAPS.md#2-the-c6-must-not-be-started-before-it-has-power-)).
 
+The host unit tests run with the system C compiler, no ESP-IDF needed:
+
+```sh
+make -C tests/host
+```
+
+GitHub CI (`.github/workflows/ci.yml`, on pushes to `master` and on pull requests) runs
+`check.py`, the host unit tests and a Python syntax check of all `*.py` files. Each run keeps
+the diagnostics firmware as the artifact `diagnostics-<commit>` for 30 days. To flash it,
+unzip it and run, in that folder:
+
+```sh
+esptool.py --chip esp32p4 -p /dev/ttyACM0 -b 460800 write_flash @flash_args
+```
+
 Hardware checks (on a Tab5) are separate: flash `apps/diagnostics` and expect the self-test
 result `OK 19 WARN 0 FAIL 0` (20 with the Tab5 Keyboard plugged in).
 

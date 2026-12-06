@@ -1,8 +1,8 @@
 # Host unit tests (CI Layer 2)
 
 Unit tests for the pure-logic parts of the driver layer, compiled for the
-host with plain C — no ESP-IDF, no hardware, no network. Run locally
-(not wired into CI yet):
+host with plain C — no ESP-IDF, no hardware, no network. GitHub CI runs them
+on every push to `master` and every pull request; locally:
 
 ```
 make -C tests/host         # build + run all suites
