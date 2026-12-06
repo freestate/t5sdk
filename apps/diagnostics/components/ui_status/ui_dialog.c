@@ -238,9 +238,17 @@ static void draw_choose(void)
         }
         const char *d = s_d.detail ? s_d.detail[k] : NULL;
         int dw = d ? gfx_text_width(3, d) + 24 : 0;
-        gfx_text_n(r.x + 20, r.y + (r.h - 7 * ts) / 2, ts, C_TEXT, s_d.items[k], (r.w - 40 - dw) / (6 * ts));
-        if (d) {
-            gfx_text(r.x + r.w - dw, r.y + (r.h - 21) / 2, 3, C_DIM, d);
+        int lw = gfx_text_width(ts, s_d.items[k]);
+        if (d && 20 + lw + 24 + dw > r.w) {
+            /* label and detail do not fit side by side: label on top, detail below it */
+            int y = r.y + (r.h - 7 * ts - 8 - 21) / 2;
+            gfx_text_n(r.x + 20, y, ts, C_TEXT, s_d.items[k], (r.w - 40) / (6 * ts));
+            gfx_text_n(r.x + 20, y + 7 * ts + 8, 3, C_DIM, d, (r.w - 40) / 18);
+        } else {
+            gfx_text_n(r.x + 20, r.y + (r.h - 7 * ts) / 2, ts, C_TEXT, s_d.items[k], (r.w - 40 - dw) / (6 * ts));
+            if (d) {
+                gfx_text(r.x + r.w - dw, r.y + (r.h - 21) / 2, 3, C_DIM, d);
+            }
         }
     }
     s_d.prev = s_d.next = (rect_t){ 0 };

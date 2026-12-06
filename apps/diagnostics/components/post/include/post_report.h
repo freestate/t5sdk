@@ -129,6 +129,8 @@ void post_action_add(int idx, const char *label, post_action_fn fn);
  */
 void post_action_add_instant(int idx, const char *label, post_action_fn fn);
 bool post_action_is_instant(int idx, int k);
+/** Rename action k (e.g. a toggle: Mount <-> Unmount); redraws only if it changed. */
+void post_action_set_label(int idx, int k, const char *label);
 /**
  * Give an item a slider (min..max), drawn above its buttons. Dragging calls set()
  * in the UI task for every new value; get() supplies the value to show.

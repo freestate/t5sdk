@@ -340,6 +340,20 @@ void post_action_add_instant(int idx, const char *label, post_action_fn fn)
     action_add(idx, label, fn, true);
 }
 
+void post_action_set_label(int idx, int k, const char *label)
+{
+    if (!idx_ok(idx) || !label) {
+        return;
+    }
+    lock();
+    post_item_t *it = &s_items[idx];
+    if (k >= 0 && k < it->nactions && strcmp(it->actions[k].label, label)) {
+        strlcpy(it->actions[k].label, label, sizeof(it->actions[0].label));
+        s_gen++;
+    }
+    unlock();
+}
+
 void post_slider_set(int idx, const char *label, int min, int max, post_slider_get_fn get, post_slider_set_fn set)
 {
     if (!idx_ok(idx) || !get || !set || max <= min) {

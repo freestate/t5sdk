@@ -17,6 +17,8 @@
 #include "driver/i2c_master.h"
 #include <unistd.h>
 #include "storage.h"
+#include "sd_manage.h"
+#include "post_ui.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -36,9 +38,12 @@ static uint32_t ms_since(int64_t t0)
 #define SD_TEST_CHUNK (32u << 10)
 #define SD_TEST_FILE  "/sdcard/t5speed.bin"
 static int s_sd_it = -1;
+#define SD_ACT_MOUNT  1                 /* action index: [0 Speed test] [1 Mount/Unmount] [2 Format] */
+static volatile int64_t s_fmt_t0;       /* format running since (us), 0 = idle */
 
 static void sd_show(int it)
 {
+    post_action_set_label(it, SD_ACT_MOUNT, storage_sd_mounted() ? "Unmount" : "Mount");
     storage_sd_info_t i;
     if (storage_sd_info(&i) == ESP_OK) {
         post_fact_live(it, "State", "mounted at " CONFIG_STORAGE_SD_BASE_PATH);
@@ -123,11 +128,57 @@ static void act_sd_mount(int it)
     sd_show(it);
 }
 
+/* [Format]: wipe the card (MBR + FAT32) after two confirmations. Refused while the card
+ * is mounted: Unmount first, so nothing an app has open can be cut off. */
+static void act_sd_format(int it)
+{
+    if (storage_sd_mounted()) {
+        post_fact_live(it, "Format", "card is mounted - tap Unmount first");
+        return;
+    }
+    static const char *const ask1[] = { "Cancel", "Format - ERASES ALL DATA" };
+    static const char *const det1[] = { NULL, "new FAT32, may take a while" };
+    if (post_ui_choose("Format the microSD card?", ask1, det1, 2, 30000) != 1) {
+        post_fact_live(it, "Format", "cancelled");
+        return;
+    }
+    static const char *const ask2[] = { "Cancel", "Yes, erase everything" };
+    if (post_ui_choose("Really erase the whole card?", ask2, NULL, 2, 30000) != 1) {
+        post_fact_live(it, "Format", "cancelled");
+        return;
+    }
+    post_set(it, POST_WARN, "FORMATTING - do not remove the card");
+    s_fmt_t0 = esp_timer_get_time();
+    post_fact_live(it, "Format", "running, 0 s - do not remove the card");
+    sdm_format_result_t r;
+    esp_err_t e = sdm_format(SDM_CONFIRM_WIPE, &r);
+    s_fmt_t0 = 0;
+    if (e == ESP_OK && r.remount == ESP_OK) {
+        post_set(it, POST_OK, "formatted FAT32, mounted at " CONFIG_STORAGE_SD_BASE_PATH);
+        post_fact_live(it, "Format", "done in %lu s: card %.1f GiB, FAT32 %.1f GiB", (unsigned long)(r.duration_ms / 1000),
+                       r.capacity_bytes / 1073741824.0, r.total_bytes / 1073741824.0);
+    } else if (e == ESP_OK) {
+        post_set(it, POST_WARN, "formatted, but mount failed: %s", esp_err_to_name(r.remount));
+        post_fact_live(it, "Format", "done in %lu s, mount: %s", (unsigned long)(r.duration_ms / 1000),
+                       esp_err_to_name(r.remount));
+    } else {
+        post_set(it, POST_FAIL, "format failed: %s", esp_err_to_name(e));
+        post_fact_live(it, "Format", "FAILED: %s (see log)", esp_err_to_name(e));
+    }
+    sd_show(it);
+}
+
 /* live hook (item on screen, UI task): CMD13 only, never a mount attempt (a missing
- * card makes card init wait for its timeout). A removed card arrives as EV_GONE. */
+ * card makes card init wait for its timeout). A removed card arrives as EV_GONE.
+ * While a format runs: elapsed time, so the screen shows it is alive. */
 static void sd_live(int it)
 {
-    (void)it;
+    const int64_t t0 = s_fmt_t0;
+    if (t0) {
+        post_fact_live(it, "Format", "running, %lu s - do not remove the card",
+                       (unsigned long)((esp_timer_get_time() - t0) / 1000000));
+        return;
+    }
     if (storage_sd_mounted()) {
         storage_sd_check();
     }
@@ -174,7 +225,8 @@ void probe_sdcard(void *arg)
     post_fact(s_sd_it, "Pins", "D0-3 39-42, CLK 43, CMD 44, no card-detect pin");
     post_fact(s_sd_it, "IO power", "LDO_VO4");
     post_action_add(s_sd_it, "Speed test", act_sd_speed);
-    post_action_add(s_sd_it, "Mount", act_sd_mount);
+    post_action_add(s_sd_it, "Mount", act_sd_mount);         /* SD_ACT_MOUNT; label follows the state */
+    post_action_add(s_sd_it, "Format", act_sd_format);
     post_set_live(s_sd_it, sd_live);
     static bool subscribed;                            /* the probe may run again (re-test) */
     if (!subscribed) {

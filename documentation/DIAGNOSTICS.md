@@ -67,7 +67,7 @@ A healthy Tab5 without the keyboard shows **19 OK, 0 WARN, 0 FAIL, 1 N/F**.
 | Camera | SC2356 | Sensor answers with its ID (camera released from reset) |
 | ESP32-C6 | ESP32-C6 | The Wi-Fi co-processor powers up and talks over SDIO |
 | ESP32-C6 | Wi-Fi | Link to the C6, saved network, connection, time from NTP |
-| Removable | microSD | Card mounted (FAT), size, free space, bus; buttons `Speed test` (4 MB write/read) and `Mount` (mount / unmount toggle) |
+| Removable | microSD | Card mounted (FAT), size, free space, bus; buttons `Speed test` (4 MB write/read), `Mount` / `Unmount` (toggle, the label shows what a tap does) and `Format` (FAT32, erases the card) |
 | Removable | Keyboard | Tab5 Keyboard accessory on the expansion port (hot-plug) |
 | Removable | Battery | Battery present, voltage |
 
@@ -80,7 +80,7 @@ Some checks need you: open the item and tap its buttons.
 | Audio > Record & play | `Tone 1 kHz`, `Record 5 s`, `Play`, `Vol -` / `Vol +` | A clear tone from the speaker; your recording played back. The level meters move while recording |
 | Camera > SC2356 | `Live view`, `White bal.`, `Warmer` / `Cooler` | A live picture. `White bal.`: point the camera at white paper; the result is saved on the device |
 | ESP32-C6 > Wi-Fi | `Connect`, `Forget`, `Auto-connect` | Scan → pick a network → type the password → connected, with IP address and time. `Auto-connect` switches between ON (connect at boot, reconnect after a drop; default) and OFF (only with `Connect`); the row above it shows the state, and it is kept across restarts and `Forget` |
-| Removable > microSD | `Speed test`, `Mount` | Speed test writes and reads back 4 MB (about 4.5 / 1.4 MB/s). `Mount` toggles: unmount before pulling the card, mount after inserting one. A card pulled out while the item is open shows "card removed". At boot the card is mounted by the storage mount manager (NVS `storage`/`sd.auto_mount`, default on) |
+| Removable > microSD | `Speed test`, `Mount` / `Unmount`, `Format` | Speed test writes and reads back 4 MB (about 4.5 / 1.4 MB/s). `Unmount` before pulling the card; an inserted card is mounted automatically within ~5 s (`Mount` mounts at once, and after an `Unmount`). `Format` erases the whole card (new MBR + FAT32; also factory exFAT cards, which cannot be mounted otherwise): only while unmounted, after two confirmations; the item shows the elapsed time while it runs (a 512 GB card takes minutes) and the result afterwards. A card pulled out while the item is open shows "card removed". At boot the card is mounted by the storage mount manager (NVS `storage`/`sd.auto_mount`, default on) |
 | Display > Panel | Backlight slider | Tap or drag the bar: brightness follows at once (1 … 100 %), kept across restarts |
 | Display > On-screen keys | `Test input`, `Keys -` / `Keys +` | The keyboard opens; `Keys -/+` changes the key size (saved) |
 | Board > I2C bus | `Recover bus` | Forces a bus recovery; all chips should answer again |
