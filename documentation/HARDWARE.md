@@ -52,6 +52,7 @@ Bus scan at 400 kHz found: `0x10 0x28 0x32 0x36 0x40 0x41 0x43 0x44 0x55 0x68`.
   * Gyroscope — ⬜ not enabled yet
 * **RX8130CE (`0x32`)**: RTC — ✅ responds, oscillator running, VLF clear. ✅ Time set from NTP (stored as UTC), read back at boot into the system clock (matches NTP to the second). Backup supply across power-off — ⬜. Interrupt to `PMS150G-U06` — ⬜
 * **INA226 (`0x41`)**: Bus voltage & current monitor — ✅ mfr `0x5449`, die `0x2260`; Vbus 8.31–8.37 V = **battery side** (2S pack). Shunt 5 mΩ (M5Tab5-UserDemo), current = shunt / R; sign (charge vs. discharge) — ⬜. Configured: avg 16, 1.1 ms. Power = bus voltage × current in software (`power_mw`); the calibration register is not used. `ALERT` pin wiring — ⬜ unknown (needed for a hardware over-current interrupt)
+  * Scope note (rail measurements): the INA226 sits on the **battery side** of the power path. On USB power it never sees the ESP32-C6 rail (`WLAN_PWR_EN`, `E2.P0`) or any other load rail: it reads a constant ~1 mA at the pack voltage whatever the firmware does. Measured on DeckOS (2026-12-06): a build with the C6 rail on and one with it dark both read 1 mA @ 8,251 mV at boot and at idle. A per-rail current differential therefore needs battery-only operation (USB unplugged); on USB the INA226 proves nothing about a rail.
 * **ES8388 (`0x10`)**: Audio codec — ✅ ACK, `CONTROL1` = `0x06` (chip has no ID register)
 * **ES7210 (`0x40`)**: Mic ADC / AEC front-end — ✅ `CHIP_ID` = `7210`
 * **`0x36` — camera sensor** — ✅ reg16 `0x3107` = `0xEB52` = **SC202CS** (Espressif driver name; M5Stack calls it SC2356). Only answers while `CAM_RST` (E1.P6) is released
@@ -152,3 +153,43 @@ What is still unverified, and what it takes to verify it.
 | M5-Bus SPI/UART/GPIO | Loopback jumpers on the rear header |
 | `PWROFF_PULSE` `E2.P4` | Only deliberately: pulsing it powers the device off |
 | Keyboard INT on key presses | Watch Removable > Keyboard `INT (G50)` while typing: does it pulse? If yes, the driver can stop polling (optimisation only) |
+
+---
+
+### 5. Boot timeline
+
+Milliseconds since reset, from the ESP log timestamps (`I (<ms>) ...`). The SDK baseline is what
+this SDK itself has measured; the DeckOS column is a **reference only** (an application on this
+SDK with its own boot policy), not the t5sdk baseline.
+
+| Milestone | t5sdk (measured) | How to measure it on the SDK |
+|---|---|---|
+| `tab5_init()` step 3, IO expanders + safe state | 50 ms (step duration) | `tab5_init()` log, see [ARCHITECTURE.md](ARCHITECTURE.md) section 2 |
+| `tab5_init()` step 5, display | 1,258 ms (step duration) | same log |
+| `tab5_init()` step 6, IMU (config image upload) | 298 ms (step duration) | same log |
+| Board up (end of `tab5_init()`) | 1,989 ms after `tab5_init()` started | `board up in ... ms` line |
+| First LVGL frame (`hello_lvgl`) | not measured yet | needs a first-flush stamp (`docs/tasks/2026-12-05-sdk-metrics.md`) |
+| C6 link up, IP, first NTP sync (`wifi_ntp`) | not measured yet | `net` log lines `Wi-Fi STA up over ESP32-C6`, the got-IP event, the NTP sync |
+
+DeckOS reference (2026-12-08, debug build e222e0c, IDF 5.5.6, esp_hosted 3.0.10, C6 firmware
+1.4.1, three fresh boots; single values are from boot 1):
+
+| Milestone | DeckOS (ms since reset) |
+|---|---|
+| `app_main()` called | 2,167 |
+| C6 powered (RESET G15 low, WLAN_PWR_EN on, 50 ms settle, SDIO pull-ups) | 2,671 |
+| Display port up (ST7121, 2 DSI lanes) | 4,396 |
+| `app_main()` returns (boot done) | 4,962 - 4,972 |
+| First frame swapped, backlight on | 5,008 |
+| esp_hosted SDIO transport start (DeckOS defers it to first frame + 1,500 ms) | 6,512 |
+| C6 reset released -> SDIO bus applied | 6,546 -> 8,109 |
+| SDIO card init done | 8,217 |
+| C6 firmware version over RPC (`net_c6_firmware()`) | 8,421 |
+| Wi-Fi STA up (link up, no connect yet) | 8,638 - 8,671 |
+| IP lease (autoconnect to a saved network) | 12,665 - 13,685 |
+| First HTTP GET answered (status 200) | 12,835 - 13,838 |
+
+Read: the C6 transport needs ~2.1 s from its start to a usable Wi-Fi STA, most of it (~1.6 s)
+the co-processor's own reset and boot; association plus DHCP took another 4-5 s on the
+reference network.
+
