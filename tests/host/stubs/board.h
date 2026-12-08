@@ -22,6 +22,7 @@ typedef struct {
   uint8_t flags;
   bool vlf;
   bool bcd_valid;
+  bool factory_format;   /* mirrors components/board/include/board.h */
 } board_rtc_status_t;
 esp_err_t board_rtc_status(board_rtc_status_t *st);
 static inline void kbd_get(uint8_t *data, uint8_t len){

@@ -194,7 +194,8 @@ typedef struct {
     uint8_t raw[7];         /* 0x10..0x16 BCD: sec min hour wday(one-hot) day month year */
     uint8_t flags;          /* 0x1D */
     bool vlf;               /* voltage-low flag: backup power was lost, time invalid */
-    bool bcd_valid;         /* registers hold a plausible BCD date */
+    bool bcd_valid;         /* registers hold a plausible datasheet-encoded date and time */
+    bool factory_format;    /* the M5Stack factory encoding (month 0..11, BCD weekday): not valid */
 } board_rtc_status_t;
 
 esp_err_t board_rtc_status(board_rtc_status_t *st);
