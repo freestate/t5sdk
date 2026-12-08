@@ -163,6 +163,39 @@ static void test_read_respects_max(void)
     TEST_EQ((int)buf[0], (int)'b');
 }
 
+/* event stream (kbd_read_events): press + release per key, alongside the character stream */
+static void test_events_alongside_chars(void)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    s_evq = xQueueCreate(64, sizeof(kbd_event_t));
+    deliver(0, (const uint8_t *)"Y", 2);
+    deliver(0, (const uint8_t *)"enter", 6);
+    kbd_event_t ev[8];
+    int n = kbd_read_events(ev, 8);
+    TEST_EQ(n, 4);
+    TEST_EQ((int)ev[0].key, (int)'Y');                 /* Shift applied by the keyboard */
+    TEST_TRUE(ev[0].pressed);
+    TEST_EQ((int)ev[0].mods, 0);
+    TEST_EQ((int)ev[1].key, (int)'Y');
+    TEST_FALSE(ev[1].pressed);
+    TEST_EQ((int)ev[2].key, (int)KBD_KEY_ENTER);
+    TEST_TRUE(ev[2].pressed);
+    TEST_FALSE(ev[3].pressed);
+    char buf[16] = { 0 };
+    TEST_EQ(kbd_read(buf, 16), 2);                     /* the character stream is unchanged */
+    TEST_EQ((int)buf[0], (int)'Y');
+    TEST_EQ((int)buf[1], (int)KBD_KEY_ENTER);
+    deliver(0, (const uint8_t *)"a", 2);
+    kbd_flush();                                       /* flush drops both streams */
+    TEST_EQ(kbd_read_events(ev, 8), 0);
+    TEST_EQ(kbd_read(buf, 16), 0);
+    deliver(0, (const uint8_t *)"a", 2);
+    TEST_EQ(kbd_read_events(ev, 1), 1);                /* max is honoured; the rest stays queued */
+    TEST_EQ(kbd_read_events(ev, 8), 1);
+    TEST_FALSE(ev[0].pressed);
+    s_evq = NULL;
+}
+
 static void test_presence(void)
 {
     s_q = xQueueCreate(64, sizeof(char));
@@ -189,6 +222,7 @@ int main(void)
     test_flush();
     test_read_preserves_order();
     test_read_respects_max();
+    test_events_alongside_chars();
     test_presence();
     TALLY("test_kbd");
 }

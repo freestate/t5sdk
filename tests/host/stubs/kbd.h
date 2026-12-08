@@ -3,52 +3,9 @@
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  */
 /*
- * Tab5 Keyboard accessory (A164): I2C on G0 (SDA) / G1 (SCL), INT on G50.
- *
- * One task owns the keyboard bus: hot-plug detection, string-mode setup and
- * event reads all happen there, so callers never touch I2C. Typed characters
- * are delivered through a queue (kbd_read()); the G50 interrupt only wakes
- * the task, it never does I2C itself.
+ * Host stub of kbd.h: forwards to the real header, so the tests compile against the
+ * component's actual API (a copy here drifted with every API change).
  */
 #pragma once
 
-#include <stdbool.h>
-#include <stdint.h>
-#include "esp_err.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-/** Install the bus + task (idempotent). ESP_ERR_INVALID_STATE if G0/G1 are stuck low. */
-esp_err_t kbd_init(void);
-bool kbd_ready(void);
-/** Keyboard answers on its address right now (updated by the task, ~1 Hz). */
-bool kbd_present(void);
-/** Incremented on every plug / unplug. */
-uint32_t kbd_presence_changes(void);
-/** I2C address in use (CONFIG_KBD_I2C_ADDR). */
-uint8_t kbd_addr(void);
-/** Current level of INT (G50). */
-int kbd_int_level(void);
-/* Codes kbd_read() delivers for special keys (values match LVGL's LV_KEY_*). */
-#define KBD_KEY_UP         0x11
-#define KBD_KEY_DOWN       0x12
-#define KBD_KEY_RIGHT      0x13
-#define KBD_KEY_LEFT       0x14
-#define KBD_KEY_BACKSPACE  0x08   /* '\b' */
-#define KBD_KEY_TAB        0x09   /* '\t' */
-#define KBD_KEY_ENTER      0x0D   /* '\r' */
-#define KBD_KEY_ESC        0x1B
-#define KBD_KEY_DEL        0x7F
-
-/** Characters typed since the last call (non-blocking). Returns the count; out is NUL-terminated.
- *  Printable keys as ASCII, special keys as KBD_KEY_*. Ctrl/Alt combinations and unknown
- *  keys are dropped (logged). */
-int kbd_read(char *out, int max);
-/** Drop everything typed so far. */
-void kbd_flush(void);
-
-#ifdef __cplusplus
-}
-#endif
+#include "../../../components/kbd/include/kbd.h"

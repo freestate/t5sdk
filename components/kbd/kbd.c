@@ -15,7 +15,8 @@
  * "tab", "up"; Enter, Down/Left/Right not seen yet), and the modifier byte is 0 none, 1 Ctrl, 4 Alt, 5 Ctrl+Alt
  * (M5Stack demo ui_page_string.cpp). Alt alone sends no event. Names are mapped
  * to control codes here (see kbd.h); unknown names and Ctrl/Alt combinations
- * are dropped and logged, never typed.
+ * are dropped and logged, never typed. Every key goes to the character queue
+ * (kbd_read) and, as press + release, to the event queue (kbd_read_events).
  * Verified on hardware: the keyboard answers at 0x6D and INT (G50) was low
  * while plugged in. INT behaviour on key presses is not verified, so INT only
  * wakes the task early: presence is the ACK on 0x6D, and events are also
@@ -49,6 +50,7 @@ static const char *TAG = "kbd";
 static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_dev;
 static QueueHandle_t s_q;
+static QueueHandle_t s_evq;              /* kbd_event_t, press + release per key */
 static TaskHandle_t s_task;
 static volatile bool s_present;
 static volatile uint32_t s_changes;
@@ -73,10 +75,38 @@ int kbd_read(char *out, int max)
     return n;
 }
 
+int kbd_read_events(kbd_event_t *out, int max)
+{
+    int n = 0;
+    if (s_evq) {
+        while (n < max && xQueueReceive(s_evq, &out[n], 0) == pdTRUE) {
+            n++;
+        }
+    }
+    return n;
+}
+
 void kbd_flush(void)
 {
     if (s_q) {
         xQueueReset(s_q);
+    }
+    if (s_evq) {
+        xQueueReset(s_evq);
+    }
+}
+
+/* one key: the character stream (plain keys only) and press + release on the event stream */
+static void emit(char key, uint8_t mods)
+{
+    if (mods == 0 && s_q) {
+        xQueueSend(s_q, &key, 0);                /* full queue: drop (nobody is reading) */
+    }
+    if (s_evq) {
+        kbd_event_t ev = { .key = key, .mods = mods, .pressed = true };
+        xQueueSend(s_evq, &ev, 0);
+        ev.pressed = false;
+        xQueueSend(s_evq, &ev, 0);
     }
 }
 
@@ -116,6 +146,9 @@ static void set_present(bool p)
         }
         wr(REG_INT_STA, 0);
         xQueueReset(s_q);
+        if (s_evq) {
+            xQueueReset(s_evq);
+        }
         ESP_LOGI(TAG, "plugged in @0x%02X, string mode on", CONFIG_KBD_I2C_ADDR);
     } else {
         if (s_dev) {
@@ -160,14 +193,13 @@ static void deliver(uint8_t mod, const uint8_t *str, uint8_t len)
         return;
     }
     if (n == 1) {                                /* printable character (Shift is applied by the keyboard) */
-        char c = name[0];
-        xQueueSend(s_q, &c, 0);                  /* full queue: drop (nobody is reading) */
+        emit(name[0], 0);
         return;
     }
     for (size_t i = 0; i < sizeof(k_names) / sizeof(k_names[0]); i++) {
         if (!strcasecmp(name, k_names[i].name)) {
             ESP_LOGD(TAG, "key \"%s\" -> 0x%02X", name, k_names[i].code);
-            xQueueSend(s_q, &k_names[i].code, 0);
+            emit(k_names[i].code, 0);
             return;
         }
     }
@@ -246,6 +278,8 @@ esp_err_t kbd_init(void)
     ESP_RETURN_ON_ERROR(i2c_new_master_bus(&cfg, &s_bus), TAG, "I2C%d", TAB5_KBD_I2C_PORT);
     s_q = xQueueCreate(64, sizeof(char));
     ESP_RETURN_ON_FALSE(s_q, ESP_ERR_NO_MEM, TAG, "queue");
+    s_evq = xQueueCreate(64, sizeof(kbd_event_t));   /* 32 keys, press + release each */
+    ESP_RETURN_ON_FALSE(s_evq, ESP_ERR_NO_MEM, TAG, "event queue");
     ESP_RETURN_ON_FALSE(xTaskCreate(kbd_task, "kbd", 3072, NULL, 3, &s_task) == pdPASS, ESP_ERR_NO_MEM, TAG, "task");
     esp_err_t e = gpio_install_isr_service(0);
     ESP_RETURN_ON_FALSE(e == ESP_OK || e == ESP_ERR_INVALID_STATE, e, TAG, "isr service");

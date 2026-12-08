@@ -46,8 +46,24 @@ int kbd_int_level(void);
  *  Printable keys as ASCII, special keys as KBD_KEY_*. Ctrl/Alt combinations and unknown
  *  keys are dropped (logged). */
 int kbd_read(char *out, int max);
-/** Drop everything typed so far. */
+/** Drop everything typed so far (characters and events). */
 void kbd_flush(void);
+
+/* Event stream, alongside the character stream. String mode reports keys, not switch
+ * transitions, so every key is delivered as one press followed by one release. */
+#define KBD_MOD_CTRL  0x01   /* the keyboard's modifier byte (string mode) */
+#define KBD_MOD_ALT   0x04
+
+typedef struct {
+    char key;          /* printable ASCII (Shift already applied by the keyboard) or KBD_KEY_* */
+    uint8_t mods;      /* KBD_MOD_* held with the key; 0 for a plain key */
+    bool pressed;      /* true = press, false = release */
+} kbd_event_t;
+
+/** Key events since the last call (non-blocking), oldest first. Returns the count (<= max).
+ *  Independent of kbd_read(): every plain key goes to both streams, so read the one you use
+ *  (an unread stream fills up and drops, like the character queue). */
+int kbd_read_events(kbd_event_t *out, int max);
 
 #ifdef __cplusplus
 }
