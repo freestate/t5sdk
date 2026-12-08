@@ -32,6 +32,7 @@
 #include "esp_log.h"
 #include "esp_check.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "freertos/FreeRTOS.h"
@@ -48,6 +49,8 @@ static const char *TAG = "kbd";
 #define MODE_STRING     2
 #define STA_CHARS       0x04
 #define XFER_MS         CONFIG_TAB5_I2C_XFER_TIMEOUT_MS
+#define TASK_STACK      3072
+#define TASK_PRIO       3
 
 static i2c_master_bus_handle_t s_bus;
 static bool s_own_bus;                   /* false: the caller's bus (kbd_init_on_bus) */
@@ -352,7 +355,22 @@ esp_err_t kbd_init_on_bus(i2c_master_bus_handle_t bus)
     ESP_RETURN_ON_FALSE(s_q, ESP_ERR_NO_MEM, TAG, "queue");
     s_evq = xQueueCreate(64, sizeof(kbd_event_t));   /* 32 keys, press + release each */
     ESP_RETURN_ON_FALSE(s_evq, ESP_ERR_NO_MEM, TAG, "event queue");
-    ESP_RETURN_ON_FALSE(xTaskCreate(kbd_task, "kbd", 3072, NULL, 3, &s_task) == pdPASS, ESP_ERR_NO_MEM, TAG, "task");
+    /* The stack goes to PSRAM when the config allows it (CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM,
+     * IDF freertos/Kconfig, default y with SPIRAM): the task never runs with the cache disabled
+     * (I2C, queues, log only). xTaskCreateWithCaps keeps the TCB internal, so the INT ISR's notify
+     * is unaffected. Internal RAM stays the fallback (no PSRAM, or PSRAM full). */
+    bool created = false;
+#if CONFIG_SPIRAM && CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
+    created = xTaskCreateWithCaps(kbd_task, "kbd", TASK_STACK, NULL, TASK_PRIO, &s_task,
+                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+    if (!created) {
+        ESP_LOGW(TAG, "no PSRAM for the task stack: internal RAM");
+    }
+#endif
+    if (!created) {
+        created = xTaskCreate(kbd_task, "kbd", TASK_STACK, NULL, TASK_PRIO, &s_task) == pdPASS;
+    }
+    ESP_RETURN_ON_FALSE(created, ESP_ERR_NO_MEM, TAG, "task");
     esp_err_t e = gpio_install_isr_service(0);
     ESP_RETURN_ON_FALSE(e == ESP_OK || e == ESP_ERR_INVALID_STATE, e, TAG, "isr service");
     ESP_RETURN_ON_ERROR(gpio_isr_handler_add(TAB5_KBD_INT, int_isr, NULL), TAG, "isr");

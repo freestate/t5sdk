@@ -36,10 +36,23 @@ esp_err_t gpio_install_isr_service(int flags) { (void)flags; return ESP_OK; }
 esp_err_t gpio_isr_handler_add(gpio_num_t n, gpio_isr_t f, void *arg) { (void)n; (void)f; (void)arg; return ESP_OK; }
 
 /* ---- FreeRTOS task fakes: kbd_init() links, the task never runs on host - */
+static int caps_calls, internal_calls, caps_ok = 1;
+static uint32_t caps_seen;
 BaseType_t xTaskCreate(void (*fn)(void *), const char *name, uint32_t depth, void *p, unsigned int prio, TaskHandle_t *h)
 {
     (void)fn; (void)name; (void)depth; (void)p; (void)prio;
+    internal_calls++;
     if (h) *h = (TaskHandle_t)1;
+    return pdPASS;
+}
+BaseType_t xTaskCreateWithCaps(void (*fn)(void *), const char *name, uint32_t depth, void *p, unsigned int prio,
+                               TaskHandle_t *h, uint32_t caps)
+{
+    (void)fn; (void)name; (void)depth; (void)p; (void)prio;
+    caps_calls++;
+    caps_seen = caps;
+    if (!caps_ok) return 0;
+    if (h) *h = (TaskHandle_t)2;
     return pdPASS;
 }
 BaseType_t ulTaskNotifyTake(BaseType_t clear, TickType_t wait) { (void)clear; (void)wait; return 0; }
@@ -269,6 +282,29 @@ static void test_init_on_callers_bus(void)
     s_evq = NULL;
 }
 
+/* the task stack: PSRAM through xTaskCreateWithCaps, internal xTaskCreate as the fallback */
+static void test_task_stack_psram_then_internal(void)
+{
+    s_task = NULL;
+    caps_calls = internal_calls = 0;
+    caps_ok = 1;
+    TEST_EQ((int)kbd_init_on_bus((i2c_master_bus_handle_t)0x42), (int)ESP_OK);
+    TEST_EQ(caps_calls, 1);
+    TEST_EQ(internal_calls, 0);
+    TEST_TRUE(caps_seen == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    TEST_TRUE(s_task == (TaskHandle_t)2);
+    s_task = NULL;                                   /* PSRAM refused: internal stack */
+    caps_calls = internal_calls = 0;
+    caps_ok = 0;
+    TEST_EQ((int)kbd_init_on_bus((i2c_master_bus_handle_t)0x42), (int)ESP_OK);
+    TEST_EQ(caps_calls, 1);
+    TEST_EQ(internal_calls, 1);
+    TEST_TRUE(s_task == (TaskHandle_t)1);
+    caps_ok = 1;
+    s_task = NULL;
+    s_evq = NULL;
+}
+
 static void test_presence(void)
 {
     s_q = xQueueCreate(64, sizeof(char));
@@ -298,6 +334,7 @@ int main(void)
     test_read_respects_max();
     test_events_alongside_chars();
     test_init_on_callers_bus();
+    test_task_stack_psram_then_internal();
     test_presence();
     TALLY("test_kbd");
 }

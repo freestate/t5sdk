@@ -14,6 +14,10 @@
 #define CONFIG_KBD_I2C_ADDR       0x16
 #define CONFIG_TAB5_I2C_XFER_TIMEOUT_MS 1000
 
+/* PSRAM present, task stacks allowed there (the Tab5 apps' setting): kbd.c's WithCaps path */
+#define CONFIG_SPIRAM 1
+#define CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM 1
+
 /* imu (components/imu/Kconfig, defaults) */
 #define CONFIG_IMU_LOG_ACCEL      0
 #define CONFIG_IMU_ORIENT_SETTLE_MS 600
