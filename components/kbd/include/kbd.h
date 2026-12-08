@@ -15,13 +15,21 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
+#include "driver/i2c_master.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/** Install the bus + task (idempotent). ESP_ERR_INVALID_STATE if G0/G1 are stuck low. */
+/** Install the bus + task (idempotent). ESP_ERR_INVALID_STATE if G0/G1 are stuck low.
+ *  Same as kbd_init_on_bus(NULL). */
 esp_err_t kbd_init(void);
+/** Install the task on a bus the caller already owns (it must run on the keyboard port, G0/G1):
+ *  no bus of its own is created and no bus recovery is done; NULL = own bus, as kbd_init().
+ *  One owner per bus, as with the SDMMC lock: the task adds / removes its 0x6D device there and,
+ *  on a probe timeout, resets that bus (i2c_master_bus_reset). Idempotent for the same bus;
+ *  ESP_ERR_INVALID_STATE when already running on a different one. */
+esp_err_t kbd_init_on_bus(i2c_master_bus_handle_t bus);
 bool kbd_ready(void);
 /** Keyboard answers on its address right now (updated by the task, ~1 Hz). */
 bool kbd_present(void);

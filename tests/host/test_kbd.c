@@ -47,13 +47,14 @@ BaseType_t xTaskNotifyGive(TaskHandle_t t) { (void)t; return pdPASS; }
 void vTaskNotifyGiveFromISR(TaskHandle_t t, BaseType_t *woken) { (void)t; if (woken) *woken = pdFALSE; }
 
 /* ---- board fake: bus recovery always succeeds --------------------------- */
-bool board_i2c_bus_recover(gpio_num_t sda, gpio_num_t scl) { (void)sda; (void)scl; return true; }
+static int recover_calls, new_bus_calls;
+bool board_i2c_bus_recover(gpio_num_t sda, gpio_num_t scl) { (void)sda; (void)scl; recover_calls++; return true; }
 int gpio_get_level(gpio_num_t n) { return gpio_lvl[n]; }
 
 /* ---- i2c fakes (kbd chip register model) -------------------------------- */
 static uint8_t kbd_regs[0x60];
 static int kbd_ack = 1; /* keyboard ACKs its address (present) */
-esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *cfg, i2c_master_bus_handle_t *out) { (void)cfg; *out = (i2c_master_bus_handle_t)1; return ESP_OK; }
+esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *cfg, i2c_master_bus_handle_t *out) { (void)cfg; new_bus_calls++; *out = (i2c_master_bus_handle_t)1; return ESP_OK; }
 esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t b, const i2c_device_config_t *c, i2c_master_dev_handle_t *out) { (void)b; (void)c; *out = (i2c_master_dev_handle_t)1; return ESP_OK; }
 esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d) { (void)d; return ESP_OK; }
 esp_err_t i2c_master_probe(i2c_master_bus_handle_t b, uint16_t a, int t) { (void)b; (void)a; (void)t; return kbd_ack ? ESP_OK : ESP_ERR_TIMEOUT; }
@@ -245,6 +246,29 @@ static void test_events_alongside_chars(void)
     s_evq = NULL;
 }
 
+/* kbd_init_on_bus: the caller's bus wins, no own bus, no recovery; kbd_init() keeps its own bus */
+static void test_init_on_callers_bus(void)
+{
+    i2c_master_bus_handle_t mine = (i2c_master_bus_handle_t)0x42;
+    s_task = NULL;
+    recover_calls = new_bus_calls = 0;
+    TEST_EQ((int)kbd_init_on_bus(mine), (int)ESP_OK);
+    TEST_TRUE(s_bus == mine);
+    TEST_FALSE(s_own_bus);
+    TEST_EQ(new_bus_calls, 0);
+    TEST_EQ(recover_calls, 0);
+    TEST_EQ((int)kbd_init_on_bus(mine), (int)ESP_OK);                 /* idempotent, same bus */
+    TEST_EQ((int)kbd_init(), (int)ESP_OK);                            /* NULL: whatever runs */
+    TEST_EQ((int)kbd_init_on_bus((i2c_master_bus_handle_t)0x43), (int)ESP_ERR_INVALID_STATE);
+    s_task = NULL;                                                     /* own bus, as before */
+    TEST_EQ((int)kbd_init(), (int)ESP_OK);
+    TEST_TRUE(s_own_bus);
+    TEST_EQ(new_bus_calls, 1);
+    TEST_EQ(recover_calls, 1);
+    s_task = NULL;
+    s_evq = NULL;
+}
+
 static void test_presence(void)
 {
     s_q = xQueueCreate(64, sizeof(char));
@@ -273,6 +297,7 @@ int main(void)
     test_read_preserves_order();
     test_read_respects_max();
     test_events_alongside_chars();
+    test_init_on_callers_bus();
     test_presence();
     TALLY("test_kbd");
 }

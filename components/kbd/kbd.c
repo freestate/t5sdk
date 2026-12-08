@@ -50,6 +50,7 @@ static const char *TAG = "kbd";
 #define XFER_MS         CONFIG_TAB5_I2C_XFER_TIMEOUT_MS
 
 static i2c_master_bus_handle_t s_bus;
+static bool s_own_bus;                   /* false: the caller's bus (kbd_init_on_bus) */
 static i2c_master_dev_handle_t s_dev;
 static QueueHandle_t s_q;
 static QueueHandle_t s_evq;              /* kbd_event_t, press + release per key */
@@ -315,8 +316,13 @@ static void kbd_task(void *arg)
 
 esp_err_t kbd_init(void)
 {
+    return kbd_init_on_bus(NULL);
+}
+
+esp_err_t kbd_init_on_bus(i2c_master_bus_handle_t bus)
+{
     if (s_task) {
-        return ESP_OK;
+        return (bus == NULL || bus == s_bus) ? ESP_OK : ESP_ERR_INVALID_STATE;
     }
     gpio_config_t intc = {
         .pin_bit_mask = BIT64(TAB5_KBD_INT),
@@ -325,17 +331,23 @@ esp_err_t kbd_init(void)
         .intr_type = GPIO_INTR_ANYEDGE,
     };
     ESP_RETURN_ON_ERROR(gpio_config(&intc), TAG, "INT G%d", TAB5_KBD_INT);
-    ESP_RETURN_ON_FALSE(board_i2c_bus_recover(TAB5_KBD_SDA, TAB5_KBD_SCL), ESP_ERR_INVALID_STATE, TAG,
-                        "G%d/G%d stuck low", TAB5_KBD_SDA, TAB5_KBD_SCL);
-    i2c_master_bus_config_t cfg = {
-        .i2c_port = TAB5_KBD_I2C_PORT,
-        .sda_io_num = TAB5_KBD_SDA,
-        .scl_io_num = TAB5_KBD_SCL,
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
-    };
-    ESP_RETURN_ON_ERROR(i2c_new_master_bus(&cfg, &s_bus), TAG, "I2C%d", TAB5_KBD_I2C_PORT);
+    if (bus) {                                    /* the caller's bus wins: no own bus, no recovery */
+        s_bus = bus;
+        s_own_bus = false;
+    } else {
+        ESP_RETURN_ON_FALSE(board_i2c_bus_recover(TAB5_KBD_SDA, TAB5_KBD_SCL), ESP_ERR_INVALID_STATE, TAG,
+                            "G%d/G%d stuck low", TAB5_KBD_SDA, TAB5_KBD_SCL);
+        i2c_master_bus_config_t cfg = {
+            .i2c_port = TAB5_KBD_I2C_PORT,
+            .sda_io_num = TAB5_KBD_SDA,
+            .scl_io_num = TAB5_KBD_SCL,
+            .clk_source = I2C_CLK_SRC_DEFAULT,
+            .glitch_ignore_cnt = 7,
+            .flags.enable_internal_pullup = true,
+        };
+        ESP_RETURN_ON_ERROR(i2c_new_master_bus(&cfg, &s_bus), TAG, "I2C%d", TAB5_KBD_I2C_PORT);
+        s_own_bus = true;
+    }
     s_q = xQueueCreate(64, sizeof(char));
     ESP_RETURN_ON_FALSE(s_q, ESP_ERR_NO_MEM, TAG, "queue");
     s_evq = xQueueCreate(64, sizeof(kbd_event_t));   /* 32 keys, press + release each */
@@ -345,7 +357,11 @@ esp_err_t kbd_init(void)
     ESP_RETURN_ON_FALSE(e == ESP_OK || e == ESP_ERR_INVALID_STATE, e, TAG, "isr service");
     ESP_RETURN_ON_ERROR(gpio_isr_handler_add(TAB5_KBD_INT, int_isr, NULL), TAG, "isr");
     xTaskNotifyGive(s_task);                      /* first presence check right away */
-    ESP_LOGI(TAG, "ready: I2C%d G%d/G%d, INT G%d, addr 0x%02X", TAB5_KBD_I2C_PORT, TAB5_KBD_SDA, TAB5_KBD_SCL,
-             TAB5_KBD_INT, CONFIG_KBD_I2C_ADDR);
+    if (s_own_bus) {
+        ESP_LOGI(TAG, "ready: I2C%d G%d/G%d, INT G%d, addr 0x%02X", TAB5_KBD_I2C_PORT, TAB5_KBD_SDA, TAB5_KBD_SCL,
+                 TAB5_KBD_INT, CONFIG_KBD_I2C_ADDR);
+    } else {
+        ESP_LOGI(TAG, "ready: caller's bus, INT G%d, addr 0x%02X", TAB5_KBD_INT, CONFIG_KBD_I2C_ADDR);
+    }
     return ESP_OK;
 }

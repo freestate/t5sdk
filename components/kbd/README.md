@@ -6,6 +6,7 @@ check every second), "string mode" setup, event reads. Characters arrive through
 | Function | Notes |
 |---|---|
 | `kbd_init()` | Bus + task. `ESP_ERR_INVALID_STATE` if G0/G1 are stuck low |
+| `kbd_init_on_bus(bus)` | Task on a bus the caller owns (on G0/G1): no own bus, no bus recovery. The task adds its 0x6D device there and resets that bus on a probe timeout. `NULL` = `kbd_init()` |
 | `kbd_read(out, max)` | Characters typed since the last call, non-blocking. Printable keys as ASCII, special keys as `KBD_KEY_*` (Backspace 0x08, Tab 0x09, Enter 0x0D, Esc 0x1B, Del 0x7F, arrows 0x11–0x14 = LVGL's `LV_KEY_*`) |
 | `kbd_read_events(out, max)` | Key events since the last call, non-blocking: `kbd_event_t` {key, mods, pressed}, one press + one release per key (string mode reports keys, not switch transitions). `key` as in `kbd_read`, `mods` = `KBD_MOD_CTRL` / `KBD_MOD_ALT` |
 | `kbd_flush()` | Drop pending characters and events |
