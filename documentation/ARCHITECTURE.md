@@ -112,6 +112,39 @@ Deliberately never driven by the firmware: the charger lines (`CHG_EN`, `nCHG_QC
 Known gap: `esp_codec_dev` and `esp_video` (SCCB) use the I2C bus handle directly, so a bus
 recovery is not serialised against them. They only talk while audio or camera are being set up.
 
+### Shared resources and their locks
+
+Where the table above names a shared owner or a mutex, this is the lock behind it. Every lock is
+taken with a timeout (none blocks forever except where noted), and the caller gets an error,
+not a hang, when it expires.
+
+| Resource | Lock | Taken by | Held for | Wait limit |
+|---|---|---|---|---|
+| Internal I2C bus, transfers and recoveries | `s_xfer` mutex in `board_i2c.c` | every `board_i2c_*()` call, the bus recovery | one transaction (per-transfer timeout `CONFIG_TAB5_I2C_XFER_TIMEOUT_MS`, default 50 ms) | 4 x the transfer timeout |
+| I2C device-handle table | `s_dev_lock` in `board_i2c.c` | `board_i2c_*()` before the transfer (released before `s_xfer` is taken) | one table lookup / insert | 4 x the transfer timeout |
+| One IO expander's registers | per-chip mutex (`pi4ioe5v6408.c`) | `board` read-modify-write of an expander register | one read + one write | 8 x the transfer timeout |
+| Power-rail owner table | `s_rail_lock` in `board_power.c` | `board_rail_set()` | the owner update + one expander write | 500 ms |
+| SDMMC controller (slot 0 microSD, slot 1 C6) | `board_sdmmc_lock()` | `storage` around SD mount / unmount, `net_init()` around `esp_hosted_init()` | one slot init or release (not the transfers: the IDF driver serialises those) | caller's timeout (`storage` and `net`: 5 s) |
+| microSD mount state | module lock in `storage_sd.c` | all `storage_sd_*()` calls | one state change (mount, unmount, ensure) | 5 s |
+| Internal flash FS state | module lock in `storage_flash.c` | `storage_flash` calls | one state change | 5 s |
+| Wi-Fi scan / connect | `s_op` mutex in `net_wifi.c` | `net_scan()`, `net_connect()`, the `net_svc` auto-connect (try-only, it yields to a manual call) | one whole scan or connect | the caller's `timeout_ms` |
+| LVGL | recursive mutex, `tab5_lvgl_lock()` | the `lvgl` task around every tick; any other task touching LVGL | one LVGL call sequence | the caller's timeout (`-1` = forever) |
+
+**Rule: never hold one lock while taking another.** Application code takes one of these at a
+time and releases it before the next. The SDK itself nests only inside these fixed chains,
+always downwards, never back up:
+
+- `s_rail_lock` -> expander lock -> `s_xfer` (a rail change writes one expander register)
+- `storage_sd` module lock -> `board_sdmmc_lock()` (a mount or unmount inits or releases slot 0)
+
+No SDK code takes `tab5_lvgl_lock()` while holding any other lock. Callbacks from `storage_sd`
+(`storage_sd_on_event()`) and `net` (`net_set_callback()`) are delivered with no SDK lock held,
+so they may take the LVGL lock to update the UI. LVGL event callbacks already
+run with the LVGL lock held, so a `storage_*()` or `board_*()` call from a callback nests below
+LVGL; that order is safe, but keep long-blocking calls (`net_scan()`, `net_connect()`, a mount)
+out of callbacks: they stall the UI for their whole timeout. Run them in a task and post the
+result back under the lock.
+
 ## 4. Tasks and threading
 
 The SDK creates these tasks; everything else runs in the caller's task.
@@ -191,3 +224,21 @@ example, needs the Wi-Fi block in `sdkconfig.defaults` even in an app without Wi
 - `ui_status` — its own small renderer (no LVGL) that implements `post_ui.h`.
 
 It is both the self-test for users and the proof that every SDK claim holds on hardware.
+
+## 9. Co-processor (ESP32-C6)
+
+`net_c6_firmware()` returns the C6 co-processor firmware as `"major.minor.patch"`, or `"-"`
+when it is unknown. `net_init()` asks for it once, over esp_hosted RPC
+(`esp_hosted_get_coprocessor_fwversion()`), right after the SDIO transport connects and before
+Wi-Fi starts; `"-"` means `net_init()` has not run yet or the query failed. On a stock Tab5 it
+reports `1.4.1`.
+
+Expect one error line at every link start with esp_hosted 3.x (IDF 5.5): the C6 firmware 1.4.1
+predates the host's version handshake, so the init event reports `coprocessor=0.0.0`, esp_hosted
+logs `major version mismatch - OTA coprocessor from host` and falls back to RPC V2 (`Default RPC
+to V2`). The fallback is complete for what `net` uses: scan, connect, DHCP, reconnect and the
+version query itself (which then answers `1.4.1`). DeckOS runs this pairing on every boot
+(2026-12-06 to 12-08) and gates its own connect on the query: an unknown version (`"-"`) counts
+as a link failure before any association is tried. Updating the C6 firmware (the "OTA" the log
+suggests) is outside this SDK.
+
