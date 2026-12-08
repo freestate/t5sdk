@@ -13,7 +13,7 @@
  *   deliver(mod, str, len):
  *     - len==1            -> the printable char is queued
  *     - name in k_names[] -> mapped to its KBD_KEY_* code and queued
- *     - mod != 0          -> dropped (mod+letter chords)
+ *     - mod != 0          -> a chord: event stream only, with the modifiers
  *     - unknown name      -> dropped
  */
 #include "mini_test.h"
@@ -109,12 +109,61 @@ static void test_deliver_enter_esc_tab(void)
     TEST_EQ((int)buf[2], (int)KBD_KEY_TAB);
 }
 
-static void test_deliver_modifier_dropped(void)
+static void test_deliver_modifier_not_in_char_stream(void)
 {
     s_q = xQueueCreate(64, sizeof(char));
-    deliver(1, (const uint8_t *)"c", 1); /* Ctrl+c: modifier chord, dropped */
+    deliver(1, (const uint8_t *)"c", 1); /* Ctrl+c: a chord, never typed as text */
     char buf[16] = { 0 };
     TEST_EQ(kbd_read(buf, 16), 0);
+}
+
+/* one chord -> its press + release on the event stream; *key / *mods of the press */
+static int chord(uint8_t mod, const char *s, uint8_t len, char *key, uint8_t *mods)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    s_evq = xQueueCreate(64, sizeof(kbd_event_t));
+    deliver(mod, (const uint8_t *)s, len);
+    kbd_event_t ev[4];
+    const int n = kbd_read_events(ev, 4);
+    char buf[4];
+    TEST_EQ(kbd_read(buf, 4), 0);                      /* never in the char stream */
+    *key = n ? ev[0].key : 0;
+    *mods = n ? ev[0].mods : 0xFF;
+    if (n == 2) {
+        TEST_TRUE(ev[0].pressed);
+        TEST_FALSE(ev[1].pressed);
+    }
+    s_evq = NULL;
+    return n;
+}
+
+static void test_chords_on_the_event_stream(void)
+{
+    char k;
+    uint8_t m;
+    TEST_EQ(chord(KBD_MOD_CTRL, "s", 2, &k, &m), 2);   /* Ctrl+S, one character */
+    TEST_EQ((int)k, (int)'s');
+    TEST_EQ((int)m, KBD_MOD_CTRL);
+    TEST_EQ(chord(KBD_MOD_CTRL, "Z", 2, &k, &m), 2);   /* case folded */
+    TEST_EQ((int)k, (int)'z');
+    TEST_EQ(chord(KBD_MOD_CTRL, "\x13", 2, &k, &m), 2);/* ASCII Ctrl+S control byte */
+    TEST_EQ((int)k, (int)'s');
+    TEST_EQ(chord(KBD_MOD_CTRL, "^S", 3, &k, &m), 2);  /* caret form */
+    TEST_EQ((int)k, (int)'s');
+    const uint8_t stray[2] = { 'z', 0x7F };            /* letter + stray byte, the NUL outside len */
+    TEST_EQ(chord(KBD_MOD_CTRL, (const char *)stray, 2, &k, &m), 2);
+    TEST_EQ((int)k, (int)'z');
+    TEST_EQ(chord(KBD_MOD_ALT, "x", 2, &k, &m), 2);    /* Alt+X */
+    TEST_EQ((int)k, (int)'x');
+    TEST_EQ((int)m, KBD_MOD_ALT);
+    TEST_EQ(chord(KBD_MOD_CTRL | KBD_MOD_ALT, "left", 5, &k, &m), 2);   /* a named key */
+    TEST_EQ((int)k, (int)KBD_KEY_LEFT);
+    TEST_EQ((int)m, KBD_MOD_CTRL | KBD_MOD_ALT);
+    TEST_EQ(chord(KBD_MOD_CTRL, "\b", 2, &k, &m), 2);  /* a KBD_KEY_* byte stays itself */
+    TEST_EQ((int)k, (int)KBD_KEY_BACKSPACE);
+    TEST_EQ(chord(KBD_MOD_CTRL, "fnx", 4, &k, &m), 0); /* unresolvable: dropped (logged) */
+    TEST_EQ(chord(KBD_MOD_CTRL, "", 1, &k, &m), 0);    /* empty */
+    TEST_EQ(chord(KBD_MOD_CTRL, "^1", 3, &k, &m), 0);  /* caret + non-letter */
 }
 
 static void test_deliver_unknown_dropped(void)
@@ -217,7 +266,8 @@ int main(void)
     test_deliver_printable();
     test_deliver_backspace();
     test_deliver_enter_esc_tab();
-    test_deliver_modifier_dropped();
+    test_deliver_modifier_not_in_char_stream();
+    test_chords_on_the_event_stream();
     test_deliver_unknown_dropped();
     test_flush();
     test_read_preserves_order();

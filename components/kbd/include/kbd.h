@@ -43,8 +43,9 @@ int kbd_int_level(void);
 #define KBD_KEY_DEL        0x7F
 
 /** Characters typed since the last call (non-blocking). Returns the count; out is NUL-terminated.
- *  Printable keys as ASCII, special keys as KBD_KEY_*. Ctrl/Alt combinations and unknown
- *  keys are dropped (logged). */
+ *  Printable keys as ASCII, special keys as KBD_KEY_*. Unknown keys are dropped (logged).
+ *  Ctrl/Alt chords are not in this stream (their ASCII control codes collide with KBD_KEY_*):
+ *  they arrive through kbd_read_events() with mods set. */
 int kbd_read(char *out, int max);
 /** Drop everything typed so far (characters and events). */
 void kbd_flush(void);
@@ -56,7 +57,8 @@ void kbd_flush(void);
 
 typedef struct {
     char key;          /* printable ASCII (Shift already applied by the keyboard) or KBD_KEY_* */
-    uint8_t mods;      /* KBD_MOD_* held with the key; 0 for a plain key */
+    uint8_t mods;      /* KBD_MOD_* held with the key; 0 for a plain key. A chord's letter is
+                        * lower-case (Ctrl+S and Ctrl+s are one chord) */
     bool pressed;      /* true = press, false = release */
 } kbd_event_t;
 

@@ -16,6 +16,8 @@ Thread-safe (queues). Every plain key goes to both streams; use one consumer per
 In string mode the keyboard sends each key as a NUL-terminated string: one character for printable
 keys (Shift applied), the lower-case name for special keys (`backspace`, `del`, `esc`, `tab`, `up`
 verified on hardware), plus a modifier byte (1 Ctrl, 4 Alt, 5 Ctrl+Alt; Alt alone sends nothing).
-The driver maps the names to codes. Ctrl/Alt combinations and unknown names are dropped and logged
-(`kbd: ignored: ...`), never typed. Typing incl. special keys verified by hand. Open: whether INT
+The driver maps the names to codes; unknown names are dropped and logged (`kbd: ignored: ...`),
+never typed. Ctrl/Alt chords (Ctrl+S, Ctrl+Z, Alt+X, Ctrl+Left) arrive on the event stream only,
+with `mods` set and the letter lower-case; one that resolves to no key is dropped and logged
+(`kbd: ignored: mod ...`). Ctrl+S / Ctrl+Z verified on hardware through the same decoding (DeckOS). Typing incl. special keys verified by hand. Open: whether INT
 signals key presses (the task polls every `CONFIG_KBD_POLL_MS` while the keyboard is present).

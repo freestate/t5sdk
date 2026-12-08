@@ -14,9 +14,11 @@
  * keys arrive as their lower-case name (verified: "backspace", "del", "esc",
  * "tab", "up"; Enter, Down/Left/Right not seen yet), and the modifier byte is 0 none, 1 Ctrl, 4 Alt, 5 Ctrl+Alt
  * (M5Stack demo ui_page_string.cpp). Alt alone sends no event. Names are mapped
- * to control codes here (see kbd.h); unknown names and Ctrl/Alt combinations
- * are dropped and logged, never typed. Every key goes to the character queue
- * (kbd_read) and, as press + release, to the event queue (kbd_read_events).
+ * to control codes here (see kbd.h); unknown names are dropped and logged, never
+ * typed. Every plain key goes to the character queue (kbd_read) and, as press +
+ * release, to the event queue (kbd_read_events). Ctrl/Alt chords go to the event
+ * queue only, with the modifiers (chord_key()); one that resolves to no key is
+ * dropped and logged.
  * Verified on hardware: the keyboard answers at 0x6D and INT (G50) was low
  * while plugged in. INT behaviour on key presses is not verified, so INT only
  * wakes the task early: presence is the ACK on 0x6D, and events are also
@@ -174,6 +176,59 @@ static const struct {
     { "UP", KBD_KEY_UP }, { "DOWN", KBD_KEY_DOWN }, { "LEFT", KBD_KEY_LEFT }, { "RIGHT", KBD_KEY_RIGHT },
 };
 
+static char name_key(const char *name)
+{
+    for (size_t i = 0; i < sizeof(k_names) / sizeof(k_names[0]); i++) {
+        if (!strcasecmp(name, k_names[i].name)) {
+            return k_names[i].code;
+        }
+    }
+    return 0;
+}
+
+/* The key of a Ctrl / Alt chord, 0 if none. Seen on hardware (DeckOS, Tab5 Keyboard,
+ * 2026-12-08): Ctrl+S / Ctrl+Z arrive with mod 0x01 and TWO characters, the first one printable
+ * (len 2 without the NUL inside it); resolved as below, Ctrl+S / Ctrl+Z then worked. Accepted:
+ *   one character  - a letter (case folded: the chord is the key, not the text), a control byte
+ *                    0x01..0x1A (Ctrl+letter in ASCII) back to its letter, the KBD_KEY_* bytes
+ *                    as themselves, or any other printable character;
+ *   a key name     - "left", "enter", ... (Ctrl+Left);
+ *   two characters - the caret form "^S", or a letter followed by a stray byte. */
+static char chord_key(const char *name, size_t n)
+{
+    unsigned char c = (unsigned char)name[0];
+    if (n == 1) {
+        if (c == '\n') {
+            return KBD_KEY_ENTER;
+        }
+        if (c == KBD_KEY_BACKSPACE || c == KBD_KEY_TAB || c == KBD_KEY_ENTER || c == KBD_KEY_ESC ||
+            c == KBD_KEY_DEL) {
+            return (char)c;
+        }
+        if (c >= 0x01 && c <= 0x1A) {
+            c = (unsigned char)('a' + c - 1);
+        }
+    } else {
+        const char k = name_key(name);
+        if (k) {
+            return k;
+        }
+        if (n != 2) {
+            return 0;
+        }
+        if (c == '^') {
+            c = (unsigned char)name[1];
+        }
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+            return 0;
+        }
+    }
+    if (c >= 'A' && c <= 'Z') {
+        c = (unsigned char)(c - 'A' + 'a');
+    }
+    return (c >= 0x20 && c <= 0x7E) ? (char)c : 0;
+}
+
 static void deliver(uint8_t mod, const uint8_t *str, uint8_t len)
 {
     char name[16];
@@ -184,11 +239,17 @@ static void deliver(uint8_t mod, const uint8_t *str, uint8_t len)
         snprintf(hex + 3 * i, 4, "%02X ", str[i]);
     }
     ESP_LOGD(TAG, "event: mod 0x%02X len %u [%s] \"%s\"", mod, len, hex, name);
-    if (mod != 0) {                              /* Ctrl / Alt combinations: not supported yet */
-        ESP_LOGI(TAG, "ignored: mod 0x%02X \"%s\"", mod, name);
+    const size_t n = strnlen(name, len);         /* the length includes the terminating NUL */
+    if (mod != 0) {                              /* Ctrl / Alt chord: event stream only */
+        const char key = n ? chord_key(name, n) : 0;
+        if (!key) {
+            ESP_LOGI(TAG, "ignored: mod 0x%02X \"%s\"", mod, name);
+            return;
+        }
+        ESP_LOGD(TAG, "chord mod 0x%02X -> key 0x%02X", mod, (uint8_t)key);
+        emit(key, mod & (KBD_MOD_CTRL | KBD_MOD_ALT));
         return;
     }
-    const size_t n = strnlen(name, len);         /* the length includes the terminating NUL */
     if (n == 0) {
         return;
     }
@@ -196,12 +257,11 @@ static void deliver(uint8_t mod, const uint8_t *str, uint8_t len)
         emit(name[0], 0);
         return;
     }
-    for (size_t i = 0; i < sizeof(k_names) / sizeof(k_names[0]); i++) {
-        if (!strcasecmp(name, k_names[i].name)) {
-            ESP_LOGD(TAG, "key \"%s\" -> 0x%02X", name, k_names[i].code);
-            emit(k_names[i].code, 0);
-            return;
-        }
+    const char k = name_key(name);
+    if (k) {
+        ESP_LOGD(TAG, "key \"%s\" -> 0x%02X", name, (uint8_t)k);
+        emit(k, 0);
+        return;
     }
     ESP_LOGI(TAG, "ignored: unknown key \"%s\"", name);
 }
