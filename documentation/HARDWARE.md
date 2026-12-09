@@ -222,7 +222,22 @@ The baseline before the 2026-12-09 SDK review fixes.
 Sizes from `python -m esp_idf_size` on the CI builds. Its per-archive view attributes all merged
 string literals to `esp_timer`, so the 45–157 KB it shows there are the image's strings, not the timer driver.
 
-Timing on the device: the `tab5_init()` step durations in section 5 (display 1,258 ms, of which 1,105 ms are
-fixed init delays; IMU 298 ms; board up 1,989 ms) are the v0.1.0 values. Not yet measured on this tag:
-time from reset to `app_main()` (bootloader, flash at 40 MHz DIO, 32 MB PSRAM memory test), first LVGL frame,
-LVGL flush times, current draw on battery.
+Boot timeline of the diagnostics app built from the tag (`tools/flash_stable.sh -t v0.1.0`), measured
+2026-12-09 over three resets through USB (RTS). Bootloader values are its own log timestamps (ms since reset);
+later values are host receive times (±50 ms). The three runs differed by at most 12 ms.
+
+| Milestone | ms since reset | Note |
+|---|---|---|
+| 2nd-stage bootloader starts | 27 | |
+| App image loaded and verified | 366 | 1.37 MB from flash at 40 MHz DIO (`CONFIG_ESP32P4_REV_MIN_0` allows no faster clock) |
+| PSRAM found | 589 | |
+| PSRAM memory test done | 1,500 | **≈ 910 ms**: the 32 MB test (`CONFIG_SPIRAM_MEMTEST`) |
+| `app_main()` called | ≈ 1,555 | |
+| Display step starts (diagnostics brings the display up last) | ≈ 5,020 | after all other probes |
+| ST7121 init sequence sent | ≈ 6,225 | 30 commands; 1,150 ms of it are fixed delays (120 ms after reset, 880 ms from the table, 5 ms after each command) |
+| Display up | ≈ 6,275 | the diagnostics step takes 1,395 ms in total |
+| POST complete | ≈ 7,030 | the POST runner's own clock: 5,520 ms |
+
+The `tab5_init()` step durations in section 5 (display 1,258 ms, IMU 298 ms, board up 1,989 ms) are the
+v0.1.0 values for an SDK app. Flash JEDEC ID read by the diagnostics: `464018`. Not yet measured on this
+tag: a power-on boot (as opposed to a USB reset), first LVGL frame, LVGL flush times, current draw on battery.
