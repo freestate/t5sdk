@@ -32,14 +32,16 @@ test: $(BINS)
 	if [ $$fail -ne 0 ]; then echo "HOST TESTS FAILED"; exit 1; fi; \
 	echo "ALL HOST TESTS PASSED"
 
-$(BUILD)/test_rtc: test_rtc.c mini_test.h | $(BUILD)
-	$(CC) $(CFLAGS) -o $@ test_rtc.c
+# One translation unit per test (it #includes the production .c). -MMD -MP writes the
+# full list of files it read (production sources and stubs) next to the binary, so
+# editing any of them rebuilds the test; a stale binary can no longer be re-run.
+$(BUILD)/%: %.c mini_test.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -MMD -MP -MF $@.d -o $@ $<
 
-$(BUILD)/test_kbd: test_kbd.c mini_test.h | $(BUILD)
-	$(CC) $(CFLAGS) -o $@ test_kbd.c
+-include $(BINS:=.d)
 
 $(BUILD):
 	mkdir -p $(BUILD)
 
 clean:
-	rm -f $(BINS) $(TESTS:%=build/%).o
+	rm -f $(BINS) $(BINS:=.d)

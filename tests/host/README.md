@@ -22,12 +22,18 @@ code paths are the same lines that run on-device.
 
 ## Conventions
 
-- Assertions come from `mini_test.h`: `CHECK(cond)`, `CHECK_EQ(a, b)`,
-  `CHECK_STREQ(a, b)`, and end the `main()` with `RUN("suite name")`.
+- Assertions come from `mini_test.h`: `TEST_TRUE(x)`, `TEST_FALSE(x)`,
+  `TEST_EQ(a, b)`, `TEST_NE(a, b)`; start `main()` with `SUITE("name")` and end
+  it with `TALLY("name")` (prints the counts, returns non-zero on a failure).
 - Keep every test deterministic: use `host_set_now_us()` (from
   `stubs/esp_timer.h`) instead of sleeping, seed the fake devices below.
-- A new suite needs a `test_*.c`, an entry in the `Makefile` (`TESTS` and a
-  build rule) and an entry in this table. No CMake: the `Makefile` builds with
-  the system C compiler.
+- A new suite needs a `test_*.c`, its name in `TESTS` in the `Makefile` and an
+  entry in this table. One pattern rule builds every suite; the compiler records
+  each file a suite reads (`-MMD`), so editing a component source or a stub
+  rebuilds exactly the suites that include it. No CMake: the `Makefile` builds
+  with the system C compiler.
+- Stubs for SDK headers forward to the real header (`stubs/board.h`,
+  `stubs/kbd.h`) so the tests always see the current API; only ESP-IDF and
+  FreeRTOS headers are replaced by host versions.
 - If a component gains a new host-testable header include, add the matching
   stub here rather than in the component — components must never see `stubs/`.

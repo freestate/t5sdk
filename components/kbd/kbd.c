@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include "kbd.h"
 #include "board.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_check.h"
 #include "esp_timer.h"
