@@ -193,3 +193,36 @@ Read: the C6 transport needs ~2.1 s from its start to a usable Wi-Fi STA, most o
 the co-processor's own reset and boot; association plus DHCP took another 4-5 s on the
 reference network.
 
+
+---
+
+### 6. Release baselines
+
+Fixed reference points to compare later changes against. Each row is measured on the tagged commit.
+
+#### v0.1.0 (`4fb9ef7`, 2026-12-09, ESP-IDF v5.5.6)
+
+The baseline before the 2026-12-09 SDK review fixes.
+
+| Check | Result |
+|---|---|
+| `tools/ci/check.py` (spdx, docs, build) | 9 of 9 build configurations OK, no warnings in SDK code, no unknown Kconfig symbols |
+| Strict re-check of the 45 C sources (`-Wextra -Wshadow -Wformat=2 -Wundef`) | 4 × `-Wundef` (`#if CONFIG_X` on an unset bool), nothing else |
+| Host unit tests (`make -B -C tests/host`) | 163 / 163 |
+
+| App | `.bin` | Share of the 6 MB `factory` partition | Static internal RAM | SDK components' share of flash |
+|---|---|---|---|---|
+| diagnostics | 1,372,912 B | 22 % | 189,680 B | 189 KB (14.2 %, mostly the status UI and its fonts) |
+| wifi_ntp | 1,118,784 B | 18 % | 107,276 B | 35 KB (3.2 %) |
+| audio_loop | 816,896 B | 13 % | — | 32 KB (4.1 %) |
+| hello_lvgl | 755,520 B | 12 % | 91,950 B | 29 KB (4.0 %) |
+| camera_view | 678,464 B | 11 % | — | 28 KB (4.3 %) |
+| sd_files | 504,224 B | 8 % | 95,170 B | 29 KB (5.9 %) |
+
+Sizes from `python -m esp_idf_size` on the CI builds. Its per-archive view attributes all merged
+string literals to `esp_timer`, so the 45–157 KB it shows there are the image's strings, not the timer driver.
+
+Timing on the device: the `tab5_init()` step durations in section 5 (display 1,258 ms, of which 1,105 ms are
+fixed init delays; IMU 298 ms; board up 1,989 ms) are the v0.1.0 values. Not yet measured on this tag:
+time from reset to `app_main()` (bootloader, flash at 40 MHz DIO, 32 MB PSRAM memory test), first LVGL frame,
+LVGL flush times, current draw on battery.
