@@ -201,6 +201,16 @@ static esp_err_t save_creds(const char *ssid, const char *pass)
 
 static esp_err_t connect_locked(const char *ssid, const char *pass, uint32_t timeout_ms);
 
+/* Zero a secret in a local that is about to die. A plain memset there is a dead store the compiler
+ * may remove; the volatile writes cannot be dropped (explicit_bzero semantics). */
+static void wipe(void *p, size_t n)
+{
+    volatile unsigned char *v = (volatile unsigned char *)p;
+    while (n--) {
+        *v++ = 0;
+    }
+}
+
 esp_err_t net_connect(const char *ssid, const char *pass, uint32_t timeout_ms)
 {
     ESP_RETURN_ON_FALSE(s_ready, ESP_ERR_INVALID_STATE, TAG, "not initialised");
@@ -267,7 +277,7 @@ esp_err_t net_connect_saved(uint32_t timeout_ms)
     if (e == ESP_OK) {
         e = net_connect(ssid, pass, timeout_ms);
     }
-    memset(pass, 0, sizeof(pass));
+    wipe(pass, sizeof(pass));
     return e;
 }
 
@@ -402,7 +412,7 @@ static void service_task(void *arg)
                     emit(NET_EV_CONNECT_FAILED, e);
                 }
             }
-            memset(pass, 0, sizeof(pass));
+            wipe(pass, sizeof(pass));
         }
         vTaskDelay(pdMS_TO_TICKS(500));
     }
