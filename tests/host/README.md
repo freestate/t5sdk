@@ -17,9 +17,9 @@ code paths are the same lines that run on-device.
 
 | suite            | target                        | what it covers                                                        |
 |------------------|-------------------------------|-----------------------------------------------------------------------|
-| `test_rtc`       | `components/board/board_rtc.c`| BCD parse, VLF flag, one-hot weekday, `tm` range checks, set_utc writeout, I2C error paths |
+| `test_rtc`       | `components/board/board_rtc.c`| BCD parse, VLF flag, one-hot weekday, factory format, `set_utc` field range checks (nothing written), CTRL1 read failure aborts, `board_rtc_init` INIEN\|CHGEN read-modify-write |
 | `test_kbd`       | `components/kbd/kbd.c`        | event decode (string/modifier/presence), queue limits, `kbd_read`/`kbd_flush`, init guards |
-| `test_power`     | `components/board/board_power.c` + `pi4ioe5v6408.c` | safe boot state, rail owners (shared, idempotent, full table), `board_iox_output_write` refusing owned pins, power-off pulse, second `board_power_init` (F3-4, characterised) |
+| `test_power`     | `components/board/board_power.c` + `pi4ioe5v6408.c` | safe boot state, `board_rtc_init` on every init (non-fatal), rail owners (shared, idempotent, full table), `board_iox_output_write` refusing owned pins, power-off pulse, second `board_power_init` (F3-4, characterised) |
 
 ## Conventions
 

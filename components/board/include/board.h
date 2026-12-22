@@ -70,8 +70,10 @@ esp_err_t board_i2c_recover_now(void);
 /* ---- IO expanders ------------------------------------------------------- */
 
 /** Probe both PI4IOE5V6408 expanders and put every output this firmware owns into its
- *  safe boot state (see board_power.c), on whichever expander answers. Returns
- *  ESP_ERR_NOT_FOUND if one is missing (tab5_init() treats that as fatal). */
+ *  safe boot state (see board_power.c), on whichever expander answers, then enable the RTC's
+ *  backup switch-over and supercap charging (board_rtc_init(); a failure is logged, not
+ *  returned). Returns ESP_ERR_NOT_FOUND if an expander is missing (tab5_init() treats that as
+ *  fatal). */
 esp_err_t board_power_init(void);
 /** chip 1 = 0x43, chip 2 = 0x44. */
 bool board_iox_present(int chip);
@@ -201,10 +203,19 @@ typedef struct {
     bool factory_format;    /* the M5Stack factory encoding (month 0..11, BCD weekday): not valid */
 } board_rtc_status_t;
 
+/** Enable the backup switch-over and supercap charging: CTRL1 (0x1F) |= INIEN | CHGEN, a
+ *  read-modify-write that keeps the other bits and writes only when a bit is missing; a failed
+ *  read writes nothing. Never touches the time or VLF. board_power_init() calls it on every boot
+ *  (a failure there is logged, not fatal); idempotent. */
+esp_err_t board_rtc_init(void);
 esp_err_t board_rtc_status(board_rtc_status_t *st);
 /** ESP_ERR_INVALID_STATE if the RTC holds no valid time (never set, or VLF set). */
 esp_err_t board_rtc_get_utc(struct tm *t);
-/** Writes the time and clears VLF. */
+/** Writes the time, enables INIEN | CHGEN (as board_rtc_init) and clears VLF.
+ *  ESP_ERR_INVALID_ARG, nothing written, unless 2000 <= year <= 2099 (tm_year 100..199),
+ *  tm_mon 0..11, tm_mday 1..days of that month, tm_hour 0..23, tm_min 0..59, tm_sec 0..59
+ *  (no leap second: the RTC cannot hold 60) and tm_wday 0..6. A failed CTRL1 read aborts before
+ *  any write. */
 esp_err_t board_rtc_set_utc(const struct tm *t);
 
 #ifdef __cplusplus

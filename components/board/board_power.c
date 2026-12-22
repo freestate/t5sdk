@@ -12,7 +12,8 @@
  * known level. Pins it does not own are never written at boot (PWROFF_PULSE, the
  * charger lines CHG_EN / nCHG_QC_EN, the unassigned E1.P3). PWROFF_PULSE is driven only
  * by an explicit board_pwroff_pulse() call; board_iox_output_write() refuses it and every
- * other pin an API owns (rails, reset lines).
+ * other pin an API owns (rails, reset lines). It also enables the RTC's backup switch-over and
+ * supercap charging (board_rtc_init()), which belong to the same every-boot power state.
  */
 #include <string.h>
 #include "board.h"
@@ -296,6 +297,13 @@ esp_err_t board_power_init(void)
     esp_err_t s = apply_safe_state();
     log_iox_state(1);
     log_iox_state(2);
+    /* RTC backup switch-over + supercap charging (board_rtc.c): part of the known power state on
+     * every boot, not only after a time was set; every app passes through here. Not fatal: the
+     * board runs without it, the RTC then just loses the time at power-off. */
+    esp_err_t rtc = board_rtc_init();
+    if (rtc != ESP_OK) {
+        ESP_LOGW(TAG, "RTC switch-over / supercap charging not enabled: %s", esp_err_to_name(rtc));
+    }
     if (r1 != ESP_OK || r2 != ESP_OK) {
         ESP_LOGE(TAG, "IO expander(s) missing: 0x43=%s 0x44=%s",
                  esp_err_to_name(r1), esp_err_to_name(r2));

@@ -4,10 +4,17 @@
  */
 /*
  * RX8130CE real-time clock (I2C 0x32). Stores UTC.
- * Register layout and init follow M5Stack's M5Tab5-Keyboard-UserDemo driver
- * (MIT): time 0x10..0x16 BCD, weekday one-hot (bit0 = Sunday),
- * CTRL1 (0x1F) |= INIEN | CHSEL, flags (0x1D) cleared after setting the time.
+ * Register layout follows M5Stack's M5Tab5-Keyboard-UserDemo driver (MIT): time
+ * 0x10..0x16 BCD, weekday one-hot (bit0 = Sunday), flags (0x1D) cleared after setting the time.
  * A clock still in the M5Stack factory encoding reads as NOT valid (board_rtc_status).
+ *
+ * Backup supply: the Tab5's RTC runs from a 70,000 uF / 3.3 V supercapacitor while the unit is
+ * off (docs.m5stack.com/en/core/Tab5). CTRL1 (0x1F, RX8130CE register manual section 15.5,
+ * Tables 34/35): INIEN (bit 4) enables the VDD <-> backup switch-over, CHGEN (bit 5) enables
+ * charging the backup cell, the right setting for an EDLC / supercap. Both are 0 after the
+ * RTC's own power-on reset (supercap fully drained): the power source is then fixed to VDD and
+ * the supercap is never recharged. board_rtc_init() (called by board_power_init() on every
+ * boot) sets both, independent of whether the time was ever set.
  */
 #include <string.h>
 #include "board.h"
@@ -20,8 +27,8 @@ static const char *TAG = "board.rtc";
 #define REG_FLAG   0x1D
 #define REG_CTRL0  0x1E
 #define REG_CTRL1  0x1F
-#define CTRL1_INIEN 0x10
-#define CTRL1_CHSEL 0x20
+#define CTRL1_INIEN 0x10   /* power switch-over enable */
+#define CTRL1_CHGEN 0x20   /* backup (supercap) charge enable */
 
 static uint8_t bcd(int v)   { return (uint8_t)(((v / 10) << 4) | (v % 10)); }
 static int unbcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
@@ -106,16 +113,50 @@ esp_err_t board_rtc_get_utc(struct tm *t)
     return ESP_OK;
 }
 
+/* CTRL1 |= INIEN | CHGEN, read-modify-write; a failed read writes nothing (the other CTRL1
+ * bits are never guessed). Written only when a bit is missing. */
+static esp_err_t ctrl1_enable_backup(void)
+{
+    uint8_t c1 = 0;
+    ESP_RETURN_ON_ERROR(board_i2c_read_reg(TAB5_ADDR_RX8130, REG_CTRL1, &c1, 1), TAG, "ctrl1 read");
+    const uint8_t want = c1 | CTRL1_INIEN | CTRL1_CHGEN;
+    if (want != c1) {
+        ESP_RETURN_ON_ERROR(board_i2c_write_reg(TAB5_ADDR_RX8130, REG_CTRL1, want), TAG, "ctrl1 write");
+        ESP_LOGI(TAG, "CTRL1 0x%02X -> 0x%02X: switch-over (INIEN) and supercap charging (CHGEN) on", c1, want);
+    }
+    return ESP_OK;
+}
+
+esp_err_t board_rtc_init(void)
+{
+    return ctrl1_enable_backup();
+}
+
+static bool leap(int year) { return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0; }
+
+static int days_in_month(int year, int mon0)
+{
+    static const int d[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    return mon0 == 1 && leap(year) ? 29 : d[mon0];
+}
+
 esp_err_t board_rtc_set_utc(const struct tm *t)
 {
-    uint8_t r[7] = {
+    /* the RX8130 holds 2000..2099 and no leap second; anything else would wrap or give bad BCD */
+    ESP_RETURN_ON_FALSE(t, ESP_ERR_INVALID_ARG, TAG, "NULL time");
+    ESP_RETURN_ON_FALSE(t->tm_year >= 100 && t->tm_year <= 199 && t->tm_mon >= 0 && t->tm_mon <= 11 &&
+                        t->tm_hour >= 0 && t->tm_hour <= 23 && t->tm_min >= 0 && t->tm_min <= 59 &&
+                        t->tm_sec >= 0 && t->tm_sec <= 59 && t->tm_wday >= 0 && t->tm_wday <= 6 &&
+                        t->tm_mday >= 1 && t->tm_mday <= days_in_month(1900 + t->tm_year, t->tm_mon),
+                        ESP_ERR_INVALID_ARG, TAG, "time out of range: %d-%d-%d %d:%d:%d wday %d",
+                        t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec,
+                        t->tm_wday);
+    const uint8_t r[7] = {
         bcd(t->tm_sec), bcd(t->tm_min), bcd(t->tm_hour),
-        (uint8_t)(1u << (t->tm_wday & 7)),
+        (uint8_t)(1u << t->tm_wday),
         bcd(t->tm_mday), bcd(t->tm_mon + 1), bcd(t->tm_year % 100),
     };
-    uint8_t c1 = 0;
-    board_i2c_read_reg(TAB5_ADDR_RX8130, REG_CTRL1, &c1, 1);
-    ESP_RETURN_ON_ERROR(board_i2c_write_reg(TAB5_ADDR_RX8130, REG_CTRL1, c1 | CTRL1_INIEN | CTRL1_CHSEL), TAG, "ctrl1");
+    ESP_RETURN_ON_ERROR(ctrl1_enable_backup(), TAG, "ctrl1");
     ESP_RETURN_ON_ERROR(board_i2c_write(TAB5_ADDR_RX8130, REG_SEC, r, 7), TAG, "time");
     ESP_RETURN_ON_ERROR(board_i2c_write_reg(TAB5_ADDR_RX8130, REG_FLAG, 0x00), TAG, "flags");
     ESP_LOGI(TAG, "RTC set to %04d-%02d-%02d %02d:%02d:%02d UTC", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday,

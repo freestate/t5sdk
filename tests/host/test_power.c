@@ -51,6 +51,15 @@ esp_err_t board_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val)
     return ESP_OK;
 }
 
+/* ---- board_rtc fake: board_power_init() enables the RTC backup (board_rtc.c, test_rtc) - */
+static int rtc_init_calls;
+static esp_err_t rtc_init_result = ESP_OK;
+esp_err_t board_rtc_init(void)
+{
+    rtc_init_calls++;
+    return rtc_init_result;
+}
+
 /* ---- FreeRTOS fakes ----------------------------------------------------- */
 static int dummy_sem;
 SemaphoreHandle_t xSemaphoreCreateMutex(void) { return (SemaphoreHandle_t)&dummy_sem; }
@@ -140,6 +149,21 @@ static void test_init_missing_expander(void)
     TEST_TRUE(driven(1, IOX1_P_SPK_EN, 0));            /* E1 still gets its safe state */
     TEST_EQ((int)board_rail_set(BOARD_RAIL_WLAN, "net", true), (int)ESP_ERR_INVALID_STATE);
     TEST_EQ((int)board_iox_output_write(2, IOX2_P_CHG_EN, true), (int)ESP_ERR_INVALID_STATE);
+}
+
+static void test_init_enables_rtc_backup(void)
+{
+    iox_reset_fake();
+    rtc_init_calls = 0;
+    TEST_EQ((int)board_power_init(), (int)ESP_OK);
+    TEST_EQ(rtc_init_calls, 1);                        /* on every boot */
+    rtc_init_result = ESP_ERR_TIMEOUT;                  /* RTC not answering: not fatal */
+    TEST_EQ((int)board_power_init(), (int)ESP_OK);
+    TEST_EQ(rtc_init_calls, 2);
+    rtc_init_result = ESP_OK;
+    iox_ack[0] = iox_ack[1] = false;                    /* even without expanders */
+    TEST_EQ((int)board_power_init(), (int)ESP_ERR_NOT_FOUND);
+    TEST_EQ(rtc_init_calls, 3);
 }
 
 static void test_two_owners(void)
@@ -266,6 +290,7 @@ int main(void)
     SUITE("test_power");
     test_init_applies_safe_state();
     test_init_missing_expander();
+    test_init_enables_rtc_backup();
     test_two_owners();
     test_unknown_owner_release_changes_nothing();
     test_rail_arg_checks_and_full_table();
