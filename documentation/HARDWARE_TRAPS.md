@@ -165,5 +165,5 @@ Status marks as in [HARDWARE.md](HARDWARE.md): ✅ verified on hardware, 🟡 co
 
 | Line | Why the firmware does not drive it |
 |---|---|
-| `PWROFF_PULSE` (0x44 P4) | Pulsing it switches the device off |
+| `PWROFF_PULSE` (0x44 P4) | Pulsing it switches the device off: only an explicit `board_pwroff_pulse()` call drives it, `board_iox_output_write()` refuses it |
 | `CHG_EN`, `nCHG_QC_EN` (0x44 P7, P5) | Charger policy is undecided; the lines stay as the factory left them (QC enabled) |

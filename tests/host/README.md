@@ -17,11 +17,12 @@ code paths are the same lines that run on-device.
 
 | suite            | target                        | what it covers                                                        |
 |------------------|-------------------------------|-----------------------------------------------------------------------|
-| `test_rtc`       | `components/board/board_rtc.c`| BCD parse, VLF flag, one-hot weekday, `tm` range checks, set_utc writeout, I2C error paths |
+| `test_rtc`       | `components/board/board_rtc.c`| BCD parse, VLF flag, one-hot weekday, factory format, `set_utc` field range checks (nothing written), CTRL1 read failure aborts, `board_rtc_init` INIEN\|CHGEN read-modify-write |
 | `test_kbd`       | `components/kbd/kbd.c`        | event decode (string/modifier/presence), queue limits, `kbd_read`/`kbd_flush`, init guards, presence back-off (no reset of a caller's bus), INT probe rate limit |
 | `test_net`       | `components/net/net_wifi.c`   | `net_init` bring-up: no-power error leaves nothing behind, retries create the netif/event group/mutex once and do not repeat `esp_wifi_init`, service restart after LINK_FAIL (each scenario forked, fresh statics) |
 | `test_display`   | `components/display/display.c`| `display_init` twice is a no-op, `display_flip`/`display_blit` refuse before init, every init failure (incl. after the vsync semaphore) releases all it built |
 | `test_tab5`      | `components/tab5/tab5.c`      | `tab5_init` runs once: a second call (also after a failure, also with another config) calls no stage init and returns the first result |
+| `test_power`     | `components/board/board_power.c` + `pi4ioe5v6408.c` | safe boot state, `board_rtc_init` on every init (non-fatal), rail owners (shared, idempotent, full table), `board_iox_output_write` refusing owned pins, power-off pulse, second `board_power_init` (F3-4, characterised) |
 
 ## Conventions
 

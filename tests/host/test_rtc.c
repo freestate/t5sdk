@@ -13,7 +13,9 @@
  *   board_rtc_status:  bcd_valid = every field within range, one-hot weekday, not the
  *                      M5Stack factory encoding (factory_format); vlf = flag bit
  *   board_rtc_get_utc: BCD regs -> struct tm (year+100, month-1)
- *   board_rtc_set_utc: struct tm -> BCD regs (round-trips with get_utc)
+ *   board_rtc_set_utc: struct tm -> BCD regs (round-trips with get_utc); every field
+ *                      range-checked, nothing written on a bad field or a failed CTRL1 read
+ *   board_rtc_init:    CTRL1 |= INIEN | CHGEN (read-modify-write, checked read)
  */
 #include "mini_test.h"
 
@@ -38,9 +40,12 @@
 
 /* ---- board_i2c fakes (RX8130 register file) ----------------------------- */
 static uint8_t rtc_regs[0x40];
+static int rtc_writes;          /* write transactions (write_reg and burst write) */
+static int rtc_fail_read = -1;  /* register whose read fails (ESP_ERR_TIMEOUT), -1 = none */
 esp_err_t board_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *buf, size_t len)
 {
     (void)addr;
+    if (rtc_fail_read >= reg && rtc_fail_read < (int)(reg + len)) return ESP_ERR_TIMEOUT;
     for (size_t i = 0; i < len; i++) buf[i] = rtc_regs[reg + i];
     return ESP_OK;
 }
@@ -48,12 +53,14 @@ esp_err_t board_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t val)
 {
     (void)addr;
     rtc_regs[reg] = val;
+    rtc_writes++;
     return ESP_OK;
 }
 esp_err_t board_i2c_write(uint8_t addr, uint8_t reg, const uint8_t *buf, size_t len)
 {
     (void)addr;
     for (size_t i = 0; i < len; i++) rtc_regs[reg + i] = buf[i];
+    rtc_writes++;
     return ESP_OK;
 }
 
@@ -213,6 +220,119 @@ static void test_bcd_unbcd_roundtrip(void)
     }
 }
 
+/* ---- board_rtc_set_utc input validation and CTRL1 handling (F3-13, F3-27, T-5) ---- */
+
+static struct tm good_tm(void)
+{
+    struct tm t = {
+        .tm_sec = 0, .tm_min = 0, .tm_hour = 12,
+        .tm_mday = 15, .tm_mon = 5, .tm_year = 126, .tm_wday = 1,
+    }; /* 2026-06-15 12:00:00, Mon */
+    return t;
+}
+
+/* a refused call must not have written a single register */
+static void expect_refused(struct tm t, int line)
+{
+    memset(rtc_regs, 0, sizeof(rtc_regs));
+    rtc_writes = 0;
+    const esp_err_t e = board_rtc_set_utc(&t);
+    if (e != ESP_ERR_INVALID_ARG || rtc_writes != 0) {
+        printf("  (refusal case from line %d)\n", line);
+    }
+    TEST_EQ((int)e, (int)ESP_ERR_INVALID_ARG);
+    TEST_EQ(rtc_writes, 0);
+}
+#define REFUSE(field, value) do { struct tm t_ = good_tm(); t_.field = (value); expect_refused(t_, __LINE__); } while (0)
+
+static void test_set_utc_rejects_out_of_range(void)
+{
+    REFUSE(tm_year, 99);   REFUSE(tm_year, 200);   REFUSE(tm_year, -1);    /* 2000..2099 only */
+    REFUSE(tm_mon, -1);    REFUSE(tm_mon, 12);
+    REFUSE(tm_mday, 0);    REFUSE(tm_mday, 32);    REFUSE(tm_mday, -5);
+    REFUSE(tm_hour, -1);   REFUSE(tm_hour, 24);
+    REFUSE(tm_min, -1);    REFUSE(tm_min, 60);
+    REFUSE(tm_sec, -1);    REFUSE(tm_sec, 60);     REFUSE(tm_sec, 61);     /* no leap second slot */
+    REFUSE(tm_wday, -1);   REFUSE(tm_wday, 7);
+    { struct tm t = good_tm(); t.tm_mon = 1; t.tm_mday = 30; expect_refused(t, __LINE__); }   /* Feb 30 */
+    { struct tm t = good_tm(); t.tm_year = 127; t.tm_mon = 1; t.tm_mday = 29; expect_refused(t, __LINE__); }
+    { struct tm t = good_tm(); t.tm_mon = 3; t.tm_mday = 31; expect_refused(t, __LINE__); }   /* Apr 31 */
+    rtc_writes = 0;
+    TEST_EQ((int)board_rtc_set_utc(NULL), (int)ESP_ERR_INVALID_ARG);
+    TEST_EQ(rtc_writes, 0);
+}
+
+static void test_set_utc_accepts_edges(void)
+{
+    struct tm t = good_tm();
+    t.tm_year = 100; t.tm_mon = 0; t.tm_mday = 1; t.tm_hour = 0; t.tm_min = 0; t.tm_sec = 0; t.tm_wday = 6;
+    TEST_EQ((int)board_rtc_set_utc(&t), (int)ESP_OK);                    /* 2000-01-01, Sat */
+    t.tm_year = 199; t.tm_mon = 11; t.tm_mday = 31; t.tm_hour = 23; t.tm_min = 59; t.tm_sec = 59; t.tm_wday = 4;
+    TEST_EQ((int)board_rtc_set_utc(&t), (int)ESP_OK);                    /* 2099-12-31, Thu */
+    TEST_EQ(rtc_regs[REG_YEAR], 0x99);
+    TEST_EQ(rtc_regs[REG_WDAY], 1u << 4);
+    t = good_tm(); t.tm_year = 128; t.tm_mon = 1; t.tm_mday = 29; t.tm_wday = 2;
+    TEST_EQ((int)board_rtc_set_utc(&t), (int)ESP_OK);                    /* 2028-02-29, leap year */
+    t.tm_year = 100;
+    TEST_EQ((int)board_rtc_set_utc(&t), (int)ESP_OK);                    /* 2000 is a leap year */
+}
+
+static void test_set_utc_ctrl1_read_fail_writes_nothing(void)
+{
+    memset(rtc_regs, 0, sizeof(rtc_regs));
+    rtc_regs[REG_CTRL1] = 0x05;
+    rtc_writes = 0;
+    rtc_fail_read = REG_CTRL1;
+    struct tm t = good_tm();
+    TEST_EQ((int)board_rtc_set_utc(&t), (int)ESP_ERR_TIMEOUT);
+    rtc_fail_read = -1;
+    TEST_EQ(rtc_writes, 0);
+    TEST_EQ(rtc_regs[REG_CTRL1], 0x05);                                   /* other bits not cleared */
+    TEST_EQ(rtc_regs[REG_SEC], 0);
+}
+
+static void test_set_utc_keeps_ctrl1_bits(void)
+{
+    memset(rtc_regs, 0, sizeof(rtc_regs));
+    rtc_regs[REG_CTRL1] = 0xC5;                                           /* SMPTSEL, RSVSEL, BFVSEL */
+    rtc_regs[REG_FLAG] = FLAG_VLF;
+    struct tm t = good_tm();
+    TEST_EQ((int)board_rtc_set_utc(&t), (int)ESP_OK);
+    TEST_EQ(rtc_regs[REG_CTRL1], 0xC5 | CTRL1_INIEN | CTRL1_CHGEN);
+    TEST_EQ(rtc_regs[REG_FLAG], 0);                                       /* VLF cleared */
+}
+
+static void test_rtc_init_sets_switchover_and_charging(void)
+{
+    TEST_EQ(CTRL1_INIEN | CTRL1_CHGEN, 0x30);                             /* register manual Table 34 */
+    memset(rtc_regs, 0, sizeof(rtc_regs));
+    rtc_regs[REG_CTRL1] = 0xC5;
+    rtc_writes = 0;
+    TEST_EQ((int)board_rtc_init(), (int)ESP_OK);
+    TEST_EQ(rtc_regs[REG_CTRL1], 0xF5);                                   /* 0x30 set, the rest kept */
+    TEST_EQ(rtc_writes, 1);
+    TEST_EQ((int)board_rtc_init(), (int)ESP_OK);                          /* already set: no write */
+    TEST_EQ(rtc_writes, 1);
+    rtc_regs[REG_CTRL1] = 0x10;                                           /* INIEN only: CHGEN added */
+    TEST_EQ((int)board_rtc_init(), (int)ESP_OK);
+    TEST_EQ(rtc_regs[REG_CTRL1], 0x30);
+    /* failed read: nothing written, the error is returned */
+    rtc_regs[REG_CTRL1] = 0x05;
+    rtc_writes = 0;
+    rtc_fail_read = REG_CTRL1;
+    TEST_EQ((int)board_rtc_init(), (int)ESP_ERR_TIMEOUT);
+    rtc_fail_read = -1;
+    TEST_EQ(rtc_writes, 0);
+    TEST_EQ(rtc_regs[REG_CTRL1], 0x05);
+    /* the time registers are never touched by init */
+    rtc_load(26, 7, 12, 15, 30, 45, 2);
+    rtc_regs[REG_FLAG] = FLAG_VLF;
+    uint8_t before[0x40];
+    memcpy(before, rtc_regs, sizeof(before));
+    board_rtc_init();
+    TEST_EQ(memcmp(before, rtc_regs, REG_CTRL1), 0);                      /* 0x00..0x1E unchanged, VLF kept */
+}
+
 int main(void)
 {
     SUITE("test_rtc");
@@ -226,5 +346,10 @@ int main(void)
     test_vlf_with_invalid_bcd_is_not_valid();
     test_out_of_range_fields_and_weekday();
     test_bcd_unbcd_roundtrip();
+    test_set_utc_rejects_out_of_range();
+    test_set_utc_accepts_edges();
+    test_set_utc_ctrl1_read_fail_writes_nothing();
+    test_set_utc_keeps_ctrl1_bits();
+    test_rtc_init_sets_switchover_and_charging();
     TALLY("test_rtc");
 }

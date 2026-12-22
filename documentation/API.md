@@ -146,7 +146,7 @@ Linking `net` adds esp_hosted to the app, which starts SDIO at boot — see
 | ESP32-C6 | `board_c6_early_pins()`, `board_c6_power_on()`, `board_c6_powered()`, `board_c6_release_reset()` |
 | SDMMC controller | `board_sdmmc_lock()`, `board_sdmmc_unlock()` |
 | Power monitor (INA226) | `board_ina226_init()`, `board_ina226_read()`, `board_ina226_id()` |
-| RTC (RX8130CE) | `board_rtc_status()`, `board_rtc_get_utc()`, `board_rtc_set_utc()` |
+| RTC (RX8130CE) | `board_rtc_init()` (called by `board_power_init()`), `board_rtc_status()`, `board_rtc_get_utc()`, `board_rtc_set_utc()` |
 | Pins and addresses | `board_pins.h`: `TAB5_I2C_*`, `TAB5_ADDR_*`, GPIO numbers |
 
 ## Stability

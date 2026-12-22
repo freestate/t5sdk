@@ -9,8 +9,11 @@
  * USB reset): without an explicit state, a reboot during playback would leave
  * the speaker amp on, a reboot during live view the camera out of reset, etc.
  * board_power_init() therefore drives every output this firmware owns to a
- * known level. Pins it does not own are never written (PWROFF_PULSE, the
- * charger lines CHG_EN / nCHG_QC_EN, the unassigned E1.P3).
+ * known level. Pins it does not own are never written at boot (PWROFF_PULSE, the
+ * charger lines CHG_EN / nCHG_QC_EN, the unassigned E1.P3). PWROFF_PULSE is driven only
+ * by an explicit board_pwroff_pulse() call; board_iox_output_write() refuses it and every
+ * other pin an API owns (rails, reset lines). It also enables the RTC's backup switch-over and
+ * supercap charging (board_rtc_init()), which belong to the same every-boot power state.
  */
 #include <string.h>
 #include "board.h"
@@ -294,6 +297,13 @@ esp_err_t board_power_init(void)
     esp_err_t s = apply_safe_state();
     log_iox_state(1);
     log_iox_state(2);
+    /* RTC backup switch-over + supercap charging (board_rtc.c): part of the known power state on
+     * every boot, not only after a time was set; every app passes through here. Not fatal: the
+     * board runs without it, the RTC then just loses the time at power-off. */
+    esp_err_t rtc = board_rtc_init();
+    if (rtc != ESP_OK) {
+        ESP_LOGW(TAG, "RTC switch-over / supercap charging not enabled: %s", esp_err_to_name(rtc));
+    }
     if (r1 != ESP_OK || r2 != ESP_OK) {
         ESP_LOGE(TAG, "IO expander(s) missing: 0x43=%s 0x44=%s",
                  esp_err_to_name(r1), esp_err_to_name(r2));
@@ -315,9 +325,37 @@ const char *board_iox_pin_name(int chip, int pin)
 
 /* ---- generic pin writes (drivers outside the SDK) ---------------------- */
 
+/*
+ * The API that owns an expander pin, or NULL for a free one. Derived from the rail and reset
+ * tables above, so a pin added there is guarded here too; PWROFF_PULSE belongs to
+ * board_pwroff_pulse().
+ */
+static const char *pin_owner_api(uint8_t chip, uint8_t pin)
+{
+    for (int r = 0; r < BOARD_RAIL_N; r++) {
+        if (k_rail[r].chip == chip && k_rail[r].pin == pin) {
+            return "board_rail_set()";
+        }
+    }
+    for (int l = 0; chip == 1 && l < BOARD_RST_N; l++) {   /* reset lines: all on E1 (0x43) */
+        if (k_rst[l].pin == pin) {
+            return "board_reset_line()";
+        }
+    }
+    if (chip == 2 && pin == IOX2_P_PWROFF_PULSE) {
+        return "board_pwroff_pulse()";
+    }
+    return NULL;
+}
+
 esp_err_t board_iox_output_write(uint8_t chip, uint8_t pin, bool level)
 {
     ESP_RETURN_ON_FALSE((chip == 1 || chip == 2) && pin <= 7, ESP_ERR_INVALID_ARG, TAG, "E%d.P%d", chip, pin);
+    const char *owner = pin_owner_api(chip, pin);
+    if (owner) {
+        ESP_LOGE(TAG, "E%d.P%d %s is owned: use %s", chip, pin, board_iox_pin_name(chip, pin), owner);
+        return ESP_ERR_NOT_ALLOWED;
+    }
     pi4ioe_t *d = &s_iox[chip - 1];
     ESP_RETURN_ON_FALSE(d->present, ESP_ERR_INVALID_STATE, TAG, "E%d (0x%02X) absent", chip,
                         chip == 1 ? TAB5_ADDR_IOX1 : TAB5_ADDR_IOX2);
