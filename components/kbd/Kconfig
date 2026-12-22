@@ -18,4 +18,19 @@ menu "Tab5 Keyboard (A164)"
         default 1000
         range 200 10000
 
+    config KBD_INT_PROBE_MIN_MS
+        int "Minimum interval between INT-triggered presence probes (ms)"
+        default 100
+        range 20 1000
+        help
+            While the keyboard is absent, an edge on INT (G50) triggers an
+            early presence probe (plug-in detection faster than the
+            hot-plug check interval). A chattering INT (half-plugged
+            connector) would otherwise probe back to back and keep the kbd
+            task (priority 3) busy, starving lower-priority tasks. With this
+            interval INT costs at most one wake-up and one probe per window:
+            100 ms keeps plug-in detection imperceptibly fast while bounding
+            the bus load to ten probes a second (a probe is ~0.1 ms at
+            100 kHz). Scheduled checks are not affected.
+
 endmenu

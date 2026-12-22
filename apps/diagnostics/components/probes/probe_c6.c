@@ -72,6 +72,12 @@ static void sdio_probe(int it)
     slot.flags = SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
     post_fact(it, "SDIO pins", "CLK12 CMD13 D0-3 = 11,10,9,8");
 
+    /* The controller is shared with the microSD slot (and esp_hosted's link): release only what
+     * this probe set up. sdmmc_host_init() returns ESP_OK and skips when the host already runs
+     * (sdmmc_host.c), so ask first whether the host is up; sdmmc_host_deinit() would tear down
+     * every initialised slot, so it is only the fallback for a host this probe started. */
+    sdmmc_host_state_t st = {0};
+    const bool host_was_up = sdmmc_host_get_state(&st) == ESP_OK && st.host_initialized;
     esp_err_t e = sdmmc_host_init();
     if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
         post_check(it, POST_FAIL, "SDIO", "host init: %s", esp_err_to_name(e));
@@ -95,11 +101,16 @@ static void sdio_probe(int it)
             post_fact(it, "Hint", "C6 firmware without SDIO slave?");
             post_summary(it, "no SDIO response");
         }
+        /* releases slot 1 only; IDF also stops the host when this was its last initialised slot */
         sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_1);
     } else {
         post_check(it, POST_FAIL, "SDIO", "slot init: %s", esp_err_to_name(e));
     }
-    sdmmc_host_deinit();
+    /* a host this probe started, left with no slot (slot init failed): stop it again. A host that
+     * was already up stays up, with its slots untouched. */
+    if (!host_was_up && sdmmc_host_get_state(&st) == ESP_OK && st.host_initialized && st.num_of_init_slots == 0) {
+        sdmmc_host_deinit();
+    }
     probe_sdmmc_unlock();
 }
 

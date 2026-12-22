@@ -289,31 +289,61 @@ static void read_events(void)
     wr(REG_INT_STA, 0);
 }
 
+/* Presence-check state, owned by the kbd task (statics so the host tests can drive presence_tick). */
+static int64_t s_next_presence;          /* next scheduled check (esp_timer µs) */
+static int64_t s_next_int_probe;         /* earliest INT-triggered check while absent */
+static int s_backoff_ms;                 /* extra delay after a probe timeout (stuck bus) */
+static bool s_timeout_reported;          /* caller's bus: timeout logged for this episode */
+
+/* One presence decision. woke: the task was woken by an INT edge. Probes when the scheduled check
+ * is due, or on an INT edge while absent - unless backing off after a timeout, or less than
+ * CONFIG_KBD_INT_PROBE_MIN_MS after the previous probe (F3-16: a chattering INT on a half-plugged
+ * connector must not turn into back-to-back probes that keep this prio-3 task busy). */
+static void presence_tick(bool woke)
+{
+    const int64_t now = esp_timer_get_time();
+    const bool int_probe = woke && !s_present && s_backoff_ms == 0 && now >= s_next_int_probe;
+    if (now < s_next_presence && !int_probe) {
+        return;
+    }
+    /* presence = ACK on the fixed address (one probe, ~0.1 ms on its own bus).
+     * INT is only a wake-up hint: its behaviour on key events is unverified. */
+    const esp_err_t e = i2c_master_probe(s_bus, CONFIG_KBD_I2C_ADDR, XFER_MS);
+    s_next_int_probe = now + (int64_t)CONFIG_KBD_INT_PROBE_MIN_MS * 1000;
+    if (e == ESP_ERR_TIMEOUT) {                  /* stuck bus (half-plugged connector?) */
+        s_backoff_ms = 4000;
+        if (s_own_bus) {
+            ESP_LOGW(TAG, "bus timeout, resetting; next check in %d ms", CONFIG_KBD_PRESENCE_MS + s_backoff_ms);
+            i2c_master_bus_reset(s_bus);
+        } else if (!s_timeout_reported) {
+            /* F3-7: the caller's bus may carry other devices and tasks, and i2c_master_bus_reset takes
+             * no driver lock (HARDWARE_TRAPS #5): never reset it, only back off. Recovery is the
+             * owner's job. Logged once per stuck episode. */
+            ESP_LOGW(TAG, "bus timeout on the caller's bus: not resetting it; checking every %d ms",
+                     CONFIG_KBD_PRESENCE_MS + s_backoff_ms);
+            s_timeout_reported = true;
+        }
+    } else {
+        s_backoff_ms = 0;
+        s_timeout_reported = false;
+    }
+    s_next_presence = now + (int64_t)(CONFIG_KBD_PRESENCE_MS + s_backoff_ms) * 1000;
+    set_present(e == ESP_OK);
+}
+
 static void kbd_task(void *arg)
 {
-    int64_t next_presence = 0;
-    int backoff_ms = 0;
     for (;;) {
         /* wake on INT edges, or poll: fast while present, slow otherwise */
-        uint32_t woke = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_present ? CONFIG_KBD_POLL_MS : CONFIG_KBD_PRESENCE_MS));
-        int64_t now = esp_timer_get_time();
-        /* scheduled check, or an INT edge while absent (plug-in) outside a back-off */
-        if (now >= next_presence || (woke && !s_present && backoff_ms == 0)) {
-            /* presence = ACK on the fixed address (one probe, ~0.1 ms on its own bus).
-             * INT is only a wake-up hint: its behaviour on key events is unverified. */
-            esp_err_t e = i2c_master_probe(s_bus, CONFIG_KBD_I2C_ADDR, XFER_MS);
-            if (e == ESP_ERR_TIMEOUT) {              /* stuck bus (half-plugged connector?) */
-                ESP_LOGW(TAG, "bus timeout, resetting; next check in %d ms", CONFIG_KBD_PRESENCE_MS + 4000);
-                i2c_master_bus_reset(s_bus);
-                backoff_ms = 4000;
-            } else {
-                backoff_ms = 0;
-            }
-            next_presence = now + (int64_t)(CONFIG_KBD_PRESENCE_MS + backoff_ms) * 1000;
-            set_present(e == ESP_OK);
-        }
+        const uint32_t woke = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_present ? CONFIG_KBD_POLL_MS : CONFIG_KBD_PRESENCE_MS));
+        presence_tick(woke != 0);
         if (s_present) {
             read_events();
+        } else if (woke) {
+            /* absent and woken by INT: sleep out the probe window, so a chattering INT costs at most
+             * one wake-up (and one probe) per CONFIG_KBD_INT_PROBE_MIN_MS; edges meanwhile stay
+             * pending and wake the next round at once */
+            vTaskDelay(pdMS_TO_TICKS(CONFIG_KBD_INT_PROBE_MIN_MS));
         }
     }
 }
@@ -335,7 +365,7 @@ esp_err_t kbd_init_on_bus(i2c_master_bus_handle_t bus)
         .intr_type = GPIO_INTR_ANYEDGE,
     };
     ESP_RETURN_ON_ERROR(gpio_config(&intc), TAG, "INT G%d", TAB5_KBD_INT);
-    if (bus) {                                    /* the caller's bus wins: no own bus, no recovery */
+    if (bus) {                                    /* the caller's bus wins: no own bus, no recovery, no reset */
         s_bus = bus;
         s_own_bus = false;
     } else {

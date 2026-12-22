@@ -18,7 +18,7 @@ code paths are the same lines that run on-device.
 | suite            | target                        | what it covers                                                        |
 |------------------|-------------------------------|-----------------------------------------------------------------------|
 | `test_rtc`       | `components/board/board_rtc.c`| BCD parse, VLF flag, one-hot weekday, `tm` range checks, set_utc writeout, I2C error paths |
-| `test_kbd`       | `components/kbd/kbd.c`        | event decode (string/modifier/presence), queue limits, `kbd_read`/`kbd_flush`, init guards |
+| `test_kbd`       | `components/kbd/kbd.c`        | event decode (string/modifier/presence), queue limits, `kbd_read`/`kbd_flush`, init guards, presence back-off (no reset of a caller's bus), INT probe rate limit |
 | `test_net`       | `components/net/net_wifi.c`   | `net_init` bring-up: no-power error leaves nothing behind, retries create the netif/event group/mutex once and do not repeat `esp_wifi_init`, service restart after LINK_FAIL (each scenario forked, fresh statics) |
 
 ## Conventions
