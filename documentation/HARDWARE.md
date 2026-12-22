@@ -193,3 +193,51 @@ Read: the C6 transport needs ~2.1 s from its start to a usable Wi-Fi STA, most o
 the co-processor's own reset and boot; association plus DHCP took another 4-5 s on the
 reference network.
 
+
+---
+
+### 6. Release baselines
+
+Fixed reference points to compare later changes against. Each row is measured on the tagged commit.
+
+#### v0.1.0 (`4fb9ef7`, 2026-12-09, ESP-IDF v5.5.6)
+
+The baseline before the 2026-12-09 SDK review fixes.
+
+| Check | Result |
+|---|---|
+| `tools/ci/check.py` (spdx, docs, build) | 9 of 9 build configurations OK, no warnings in SDK code, no unknown Kconfig symbols |
+| Strict re-check of the 45 C sources (`-Wextra -Wshadow -Wformat=2 -Wundef`) | 4 × `-Wundef` (`#if CONFIG_X` on an unset bool), nothing else |
+| Host unit tests (`make -B -C tests/host`) | 163 / 163 |
+
+| App | `.bin` | Share of the 6 MB `factory` partition | Static internal RAM | SDK components' share of flash |
+|---|---|---|---|---|
+| diagnostics | 1,372,912 B | 22 % | 189,680 B | 189 KB (14.2 %, mostly the status UI and its fonts) |
+| wifi_ntp | 1,118,784 B | 18 % | 107,276 B | 35 KB (3.2 %) |
+| audio_loop | 816,896 B | 13 % | — | 32 KB (4.1 %) |
+| hello_lvgl | 755,520 B | 12 % | 91,950 B | 29 KB (4.0 %) |
+| camera_view | 678,464 B | 11 % | — | 28 KB (4.3 %) |
+| sd_files | 504,224 B | 8 % | 95,170 B | 29 KB (5.9 %) |
+
+Sizes from `python -m esp_idf_size` on the CI builds. Its per-archive view attributes all merged
+string literals to `esp_timer`, so the 45–157 KB it shows there are the image's strings, not the timer driver.
+
+Boot timeline of the diagnostics app built from the tag (`tools/flash_stable.sh -t v0.1.0`), measured
+2026-12-09 over three resets through USB (RTS). Bootloader values are its own log timestamps (ms since reset);
+later values are host receive times (±50 ms). The three runs differed by at most 12 ms.
+
+| Milestone | ms since reset | Note |
+|---|---|---|
+| 2nd-stage bootloader starts | 27 | |
+| App image loaded and verified | 366 | 1.37 MB from flash at 40 MHz DIO (`CONFIG_ESP32P4_REV_MIN_0` allows no faster clock) |
+| PSRAM found | 589 | |
+| PSRAM memory test done | 1,500 | **≈ 910 ms**: the 32 MB test (`CONFIG_SPIRAM_MEMTEST`) |
+| `app_main()` called | ≈ 1,555 | |
+| Display step starts (diagnostics brings the display up last) | ≈ 5,020 | after all other probes |
+| ST7121 init sequence sent | ≈ 6,225 | 30 commands; 1,150 ms of it are fixed delays (120 ms after reset, 880 ms from the table, 5 ms after each command) |
+| Display up | ≈ 6,275 | the diagnostics step takes 1,395 ms in total |
+| POST complete | ≈ 7,030 | the POST runner's own clock: 5,520 ms |
+
+The `tab5_init()` step durations in section 5 (display 1,258 ms, IMU 298 ms, board up 1,989 ms) are the
+v0.1.0 values for an SDK app. Flash JEDEC ID read by the diagnostics: `464018`. Not yet measured on this
+tag: a power-on boot (as opposed to a USB reset), first LVGL frame, LVGL flush times, current draw on battery.
