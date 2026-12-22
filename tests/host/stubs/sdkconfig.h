@@ -32,3 +32,9 @@
 
 /* kbd: INT probe rate limit (components/kbd/Kconfig, default) */
 #define CONFIG_KBD_INT_PROBE_MIN_MS 100
+
+/* display (components/display/Kconfig, defaults) */
+#define CONFIG_DISPLAY_LANE_BITRATE_MBPS 965
+#define CONFIG_DISPLAY_DPI_CLOCK_MHZ     70
+#define CONFIG_DISPLAY_BACKLIGHT_PERCENT 80
+#define CONFIG_DISPLAY_LANDSCAPE_ROT180  1

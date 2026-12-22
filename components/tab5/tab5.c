@@ -57,7 +57,7 @@ static esp_err_t c6_early_pins(void)
     return ESP_OK;
 }
 
-esp_err_t tab5_init(const tab5_config_t *cfg)
+static esp_err_t bring_up(const tab5_config_t *cfg)
 {
     const tab5_config_t def = TAB5_CONFIG_DEFAULT();
     if (!cfg) {
@@ -90,4 +90,25 @@ esp_err_t tab5_init(const tab5_config_t *cfg)
     ESP_LOGI(TAG, "board up in %d ms: display %d, touch %d, imu %d, keyboard %d", ms_since(t_start),
              cfg->display, touch_ready(), imu_ready(), kbd_ready());
     return ESP_OK;
+}
+
+/*
+ * Once-guard: a second bring-up would re-run board_power_init(), whose safe pin state ignores
+ * the rail owners (it cuts the C6 under a running esp_hosted, the speaker and the camera),
+ * and display_init() again. Later calls return the first call's result and touch nothing,
+ * also after a failure: a retry would re-apply the safe state over whatever the failed
+ * attempt left powered. Retry a failed part through its own init (e.g. display_init()).
+ */
+static bool s_init_done;
+static esp_err_t s_init_result;
+
+esp_err_t tab5_init(const tab5_config_t *cfg)
+{
+    if (s_init_done) {
+        ESP_LOGW(TAG, "tab5_init() already ran (%s), not running it again", esp_err_to_name(s_init_result));
+        return s_init_result;
+    }
+    s_init_done = true;
+    s_init_result = bring_up(cfg);
+    return s_init_result;
 }

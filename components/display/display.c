@@ -51,6 +51,9 @@ const display_info_t *display_info(void)
 
 void display_flip(uint16_t *buf)
 {
+    if (!s_up) {                                    /* no panel, no semaphore: nothing to show */
+        return;
+    }
     xSemaphoreTake(s_vsync, 0);                     /* drop a stale event */
     esp_lcd_panel_draw_bitmap(s_panel, 0, 0, TAB5_LCD_H_RES, TAB5_LCD_V_RES, buf);
     if (xSemaphoreTake(s_vsync, pdMS_TO_TICKS(50)) != pdTRUE) {
@@ -103,7 +106,9 @@ void display_backlight(int pct)
 
 static void cleanup(void)
 {
+    /* the panel first: once it is gone, on_refresh_done can no longer give s_vsync */
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
+    if (s_vsync) { vSemaphoreDelete(s_vsync); s_vsync = NULL; }
     if (s_io)    { esp_lcd_panel_io_del(s_io); s_io = NULL; }
     if (s_dsi)   { esp_lcd_del_dsi_bus(s_dsi); s_dsi = NULL; }
     if (s_phy_ldo) { esp_ldo_release_channel(s_phy_ldo); s_phy_ldo = NULL; }
@@ -112,6 +117,11 @@ static void cleanup(void)
 esp_err_t display_init(void)
 {
     esp_err_t ret;
+    /* Already up: a second DSI bus would reset the running one, and a second DPI panel would leak
+     * the first pair of frame buffers while the UI keeps drawing into them. */
+    if (s_up) {
+        return ESP_OK;
+    }
     ESP_RETURN_ON_ERROR(backlight_init(), TAG, "backlight");
     display_backlight(0);
 
@@ -232,6 +242,7 @@ esp_err_t display_blit(uint16_t *fb, display_orient_t o, const uint16_t *src, in
 {
     static ppa_client_handle_t client;
     static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    ESP_RETURN_ON_FALSE(s_up, ESP_ERR_INVALID_STATE, TAG, "blit before display_init()");
     if (!client) {
         ppa_client_handle_t c = NULL;
         ppa_client_config_t cc = { .oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 4 };
