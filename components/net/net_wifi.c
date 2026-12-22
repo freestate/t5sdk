@@ -44,7 +44,8 @@ static volatile net_state_t s_state;
 static TaskHandle_t s_service;
 static esp_netif_t *s_sta;
 static bool s_ready;
-static char s_fw[24] = "-";
+static bool s_wifi_inited;                /* esp_wifi_init() done: not repeated on a retry */
+static char s_fw[36] = "-";               /* "major.minor.patch", three uint32 */
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -78,17 +79,29 @@ esp_err_t net_init(uint32_t timeout_ms)
     if (s_ready) {
         return ESP_OK;
     }
-    s_ev = xEventGroupCreate();
-    ESP_RETURN_ON_FALSE(s_ev, ESP_ERR_NO_MEM, TAG, "event group");
-    s_op = xSemaphoreCreateMutex();
-    ESP_RETURN_ON_FALSE(s_op, ESP_ERR_NO_MEM, TAG, "op lock");
+    /* the C6 must be powered (board_c6_power_on: RESET low, rail, pull-ups). Checked before
+     * anything is created, so this documented error leaves no state behind. */
+    ESP_RETURN_ON_FALSE(board_c6_powered(), ESP_ERR_INVALID_STATE, TAG, "C6 not powered");
+
+    /* Every step below runs once and is remembered, so a retry after any failure resumes where
+     * it stopped. A second default STA netif in particular must never be created: ESP-IDF
+     * refuses the duplicate "WIFI_STA_DEF" key and esp_netif_create_default_wifi_sta() then
+     * aborts on assert(netif). esp_hosted_init/connect_to_slave are idempotent themselves. */
+    if (!s_ev) {
+        s_ev = xEventGroupCreate();
+        ESP_RETURN_ON_FALSE(s_ev, ESP_ERR_NO_MEM, TAG, "event group");
+    }
+    if (!s_op) {
+        s_op = xSemaphoreCreateMutex();
+        ESP_RETURN_ON_FALSE(s_op, ESP_ERR_NO_MEM, TAG, "op lock");
+    }
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif");
     esp_err_t e = esp_event_loop_create_default();
     ESP_RETURN_ON_FALSE(e == ESP_OK || e == ESP_ERR_INVALID_STATE, e, TAG, "event loop");
-    s_sta = esp_netif_create_default_wifi_sta();
-
-    /* the C6 must be powered (board_c6_power_on: RESET low, rail, pull-ups) */
-    ESP_RETURN_ON_FALSE(board_c6_powered(), ESP_ERR_INVALID_STATE, TAG, "C6 not powered");
+    if (!s_sta) {
+        s_sta = esp_netif_create_default_wifi_sta();
+        ESP_RETURN_ON_FALSE(s_sta, ESP_FAIL, TAG, "STA netif");
+    }
 
     /* the C6 has power now: start the transport (SDMMC slot 1; the controller is shared with
      * the microSD slot, so initialise it under the board lock), then connect */
@@ -105,8 +118,11 @@ esp_err_t net_init(uint32_t timeout_ms)
     }
     ESP_LOGI(TAG, "C6 co-processor firmware %s", s_fw);
 
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_RETURN_ON_ERROR(esp_wifi_init(&cfg), TAG, "esp_wifi_init");
+    if (!s_wifi_inited) {
+        wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+        ESP_RETURN_ON_ERROR(esp_wifi_init(&cfg), TAG, "esp_wifi_init");
+        s_wifi_inited = true;
+    }
     /* a failed handler registration is returned to the caller, not an abort; a retry re-registers
      * safely (esp_event overwrites a duplicate registration of the same handler) */
     ESP_RETURN_ON_ERROR(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL), TAG,

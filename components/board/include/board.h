@@ -70,8 +70,10 @@ esp_err_t board_i2c_recover_now(void);
 /* ---- IO expanders ------------------------------------------------------- */
 
 /** Probe both PI4IOE5V6408 expanders and put every output this firmware owns into its
- *  safe boot state (see board_power.c), on whichever expander answers. Returns
- *  ESP_ERR_NOT_FOUND if one is missing (tab5_init() treats that as fatal). */
+ *  safe boot state (see board_power.c), on whichever expander answers, then enable the RTC's
+ *  backup switch-over and supercap charging (board_rtc_init(); a failure is logged, not
+ *  returned). Returns ESP_ERR_NOT_FOUND if an expander is missing (tab5_init() treats that as
+ *  fatal). */
 esp_err_t board_power_init(void);
 /** chip 1 = 0x43, chip 2 = 0x44. */
 bool board_iox_present(int chip);
@@ -99,13 +101,16 @@ static inline int board_iox_level(const board_iox_regs_t *r, int p)
 }
 /** Schematic name of an expander pin (chip 1 = 0x43, 2 = 0x44), "?" if unknown. */
 const char *board_iox_pin_name(int chip, int pin);
-/** Drive one expander pin as a push-pull output (chip 1 = 0x43, 2 = 0x44; pin 0..7): a
- *  read-modify-write under the per-chip expander lock, so pins this firmware owns are not
- *  disturbed. Pin meaning stays with the caller (map charger, antenna, ... lines via the
- *  documented IOX1_P_* / IOX2_P_* constants in board_pins.h). */
+/** Drive one free expander pin as a push-pull output (chip 1 = 0x43, 2 = 0x44; pin 0..7): a
+ *  read-modify-write under the per-chip expander lock, so the other pins are not disturbed.
+ *  Pin meaning stays with the caller (map charger, antenna, ... lines via the documented
+ *  IOX1_P_* / IOX2_P_* constants in board_pins.h). ESP_ERR_NOT_ALLOWED, nothing written, for a
+ *  pin an API owns: the rails (board_rail_set()), the reset lines LCD_RST / TP_RST / CAM_RST
+ *  (board_reset_line()) and PWROFF_PULSE (board_pwroff_pulse()). */
 esp_err_t board_iox_output_write(uint8_t chip, uint8_t pin, bool level);
 /** Vendor power-off pulse (M5Tab5-UserDemo bsp_generate_poweroff_signal): PWROFF_PULSE (E2.P4)
- *  via OUT-latch read-modify-write, 3x { set, 100 ms, clear, 100 ms }. */
+ *  via OUT-latch read-modify-write, 3x { set, 100 ms, clear, 100 ms }. The only way the SDK
+ *  drives that pin; it is never called implicitly. Not yet verified on hardware. */
 esp_err_t board_pwroff_pulse(void);
 
 /* ---- Rails (enables on the expanders), shared by owners ------------------ */
@@ -198,10 +203,19 @@ typedef struct {
     bool factory_format;    /* the M5Stack factory encoding (month 0..11, BCD weekday): not valid */
 } board_rtc_status_t;
 
+/** Enable the backup switch-over and supercap charging: CTRL1 (0x1F) |= INIEN | CHGEN, a
+ *  read-modify-write that keeps the other bits and writes only when a bit is missing; a failed
+ *  read writes nothing. Never touches the time or VLF. board_power_init() calls it on every boot
+ *  (a failure there is logged, not fatal); idempotent. */
+esp_err_t board_rtc_init(void);
 esp_err_t board_rtc_status(board_rtc_status_t *st);
 /** ESP_ERR_INVALID_STATE if the RTC holds no valid time (never set, or VLF set). */
 esp_err_t board_rtc_get_utc(struct tm *t);
-/** Writes the time and clears VLF. */
+/** Writes the time, enables INIEN | CHGEN (as board_rtc_init) and clears VLF.
+ *  ESP_ERR_INVALID_ARG, nothing written, unless 2000 <= year <= 2099 (tm_year 100..199),
+ *  tm_mon 0..11, tm_mday 1..days of that month, tm_hour 0..23, tm_min 0..59, tm_sec 0..59
+ *  (no leap second: the RTC cannot hold 60) and tm_wday 0..6. A failed CTRL1 read aborts before
+ *  any write. */
 esp_err_t board_rtc_set_utc(const struct tm *t);
 
 #ifdef __cplusplus

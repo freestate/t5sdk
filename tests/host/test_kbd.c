@@ -55,6 +55,7 @@ BaseType_t xTaskCreateWithCaps(void (*fn)(void *), const char *name, uint32_t de
     if (h) *h = (TaskHandle_t)2;
     return pdPASS;
 }
+void vTaskDelay(TickType_t ticks) { (void)ticks; }
 BaseType_t ulTaskNotifyTake(BaseType_t clear, TickType_t wait) { (void)clear; (void)wait; return 0; }
 BaseType_t xTaskNotifyGive(TaskHandle_t t) { (void)t; return pdPASS; }
 void vTaskNotifyGiveFromISR(TaskHandle_t t, BaseType_t *woken) { (void)t; if (woken) *woken = pdFALSE; }
@@ -66,12 +67,15 @@ int gpio_get_level(gpio_num_t n) { return gpio_lvl[n]; }
 
 /* ---- i2c fakes (kbd chip register model) -------------------------------- */
 static uint8_t kbd_regs[0x60];
-static int kbd_ack = 1; /* keyboard ACKs its address (present) */
+/* i2c_master_probe result: ESP_OK present, ESP_ERR_NOT_FOUND absent (NACK), ESP_ERR_TIMEOUT stuck bus */
+static esp_err_t probe_ret = ESP_OK;
+static int probe_calls, reset_calls;
+static i2c_master_bus_handle_t reset_bus;
 esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *cfg, i2c_master_bus_handle_t *out) { (void)cfg; new_bus_calls++; *out = (i2c_master_bus_handle_t)1; return ESP_OK; }
 esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t b, const i2c_device_config_t *c, i2c_master_dev_handle_t *out) { (void)b; (void)c; *out = (i2c_master_dev_handle_t)1; return ESP_OK; }
 esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d) { (void)d; return ESP_OK; }
-esp_err_t i2c_master_probe(i2c_master_bus_handle_t b, uint16_t a, int t) { (void)b; (void)a; (void)t; return kbd_ack ? ESP_OK : ESP_ERR_TIMEOUT; }
-esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t b) { (void)b; return ESP_OK; }
+esp_err_t i2c_master_probe(i2c_master_bus_handle_t b, uint16_t a, int t) { (void)b; (void)a; (void)t; probe_calls++; return probe_ret; }
+esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t b) { reset_calls++; reset_bus = b; return ESP_OK; }
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t d, const uint8_t *tx, size_t len, uint32_t t)
 {
     (void)d; (void)t;
@@ -320,6 +324,103 @@ static void test_presence(void)
     TEST_EQ(kbd_presence_changes(), 2);
 }
 
+/* fresh presence state: absent, nothing scheduled, the clock at 10 s */
+static void presence_reset(i2c_master_bus_handle_t bus, bool own)
+{
+    s_q = xQueueCreate(64, sizeof(char));
+    s_evq = NULL;
+    s_bus = bus;
+    s_own_bus = own;
+    s_dev = NULL;
+    s_present = false;
+    s_next_presence = 0;
+    s_next_int_probe = 0;
+    s_backoff_ms = 0;
+    s_timeout_reported = false;
+    probe_calls = reset_calls = 0;
+    reset_bus = NULL;
+    host_set_now_us(10 * 1000000LL);
+}
+
+/* F3-7 / T-14: a probe timeout never resets a bus the caller passed in (HARDWARE_TRAPS #5:
+ * i2c_master_bus_reset takes no driver lock), but backs off as before */
+static void test_callers_bus_never_reset(void)
+{
+    i2c_master_bus_handle_t theirs = (i2c_master_bus_handle_t)0x42;
+    s_task = NULL;
+    TEST_EQ((int)kbd_init_on_bus(theirs), (int)ESP_OK);
+    presence_reset(theirs, s_own_bus);
+    TEST_FALSE(s_own_bus);
+    probe_ret = ESP_ERR_TIMEOUT;
+    presence_tick(false);                                   /* first check: times out */
+    TEST_EQ(probe_calls, 1);
+    TEST_EQ(reset_calls, 0);
+    TEST_EQ(s_backoff_ms, 4000);
+    TEST_FALSE(kbd_present());
+    host_advance_us(CONFIG_KBD_PRESENCE_MS * 1000LL);       /* still backing off */
+    presence_tick(false);
+    presence_tick(true);                                    /* an INT edge does not cut it short */
+    TEST_EQ(probe_calls, 1);
+    host_advance_us(4000 * 1000LL);
+    presence_tick(false);                                   /* next check: times out again */
+    TEST_EQ(probe_calls, 2);
+    TEST_EQ(reset_calls, 0);
+    probe_ret = ESP_OK;                                     /* bus free again: plugged in */
+    host_advance_us((CONFIG_KBD_PRESENCE_MS + 4000) * 1000LL);
+    presence_tick(false);
+    TEST_EQ(probe_calls, 3);
+    TEST_EQ(s_backoff_ms, 0);
+    TEST_TRUE(kbd_present());
+    TEST_EQ(reset_calls, 0);
+    s_task = NULL;
+    s_evq = NULL;
+}
+
+/* the driver's own bus still recovers with a reset on a probe timeout */
+static void test_own_bus_still_recovers(void)
+{
+    presence_reset((i2c_master_bus_handle_t)1, true);
+    probe_ret = ESP_ERR_TIMEOUT;
+    presence_tick(false);
+    TEST_EQ(probe_calls, 1);
+    TEST_EQ(reset_calls, 1);
+    TEST_TRUE(reset_bus == (i2c_master_bus_handle_t)1);
+    TEST_EQ(s_backoff_ms, 4000);
+    host_advance_us((CONFIG_KBD_PRESENCE_MS + 4000) * 1000LL);
+    presence_tick(false);
+    TEST_EQ(reset_calls, 2);
+    probe_ret = ESP_OK;
+}
+
+/* F3-16 / T-14: a chattering INT while absent probes at most once per CONFIG_KBD_INT_PROBE_MIN_MS */
+static void test_int_burst_rate_limited(void)
+{
+    presence_reset((i2c_master_bus_handle_t)1, true);
+    probe_ret = ESP_ERR_NOT_FOUND;                          /* absent, bus healthy */
+    presence_tick(false);                                   /* the scheduled check */
+    TEST_EQ(probe_calls, 1);
+    TEST_EQ(s_backoff_ms, 0);
+    for (int i = 0; i < 200; i++) {                         /* 200 edges, one every 0.5 ms */
+        host_advance_us(500);
+        presence_tick(true);
+    }
+    /* 100 ms of chatter: one INT probe per window after the scheduled one */
+    TEST_EQ(probe_calls, 1 + 100 / CONFIG_KBD_INT_PROBE_MIN_MS);
+    TEST_EQ(reset_calls, 0);
+    const int before = probe_calls;
+    host_advance_us(CONFIG_KBD_INT_PROBE_MIN_MS * 1000LL);  /* quiet window, then a plug-in edge */
+    probe_ret = ESP_OK;
+    presence_tick(true);
+    TEST_EQ(probe_calls, before + 1);
+    TEST_TRUE(kbd_present());
+    for (int i = 0; i < 10; i++) {                          /* present: INT edges do not probe */
+        host_advance_us(500);
+        presence_tick(true);
+    }
+    TEST_EQ(probe_calls, before + 1);
+    s_present = false;
+}
+
 int main(void)
 {
     SUITE("test_kbd");
@@ -336,5 +437,8 @@ int main(void)
     test_init_on_callers_bus();
     test_task_stack_psram_then_internal();
     test_presence();
+    test_callers_bus_never_reset();
+    test_own_bus_still_recovers();
+    test_int_burst_rate_limited();
     TALLY("test_kbd");
 }

@@ -22,3 +22,11 @@ typedef uint32_t TickType_t;
 
 #define pdMS_TO_TICKS(ms) ((TickType_t)(ms))
 #define portYIELD_FROM_ISR(woken) ((void)(woken))
+
+/* ESP-IDF port: spinlock-based critical sections (portmacro.h / task.h); single-threaded on the host */
+#ifndef portMUX_INITIALIZER_UNLOCKED
+typedef struct { int owner; } portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED { 0 }
+#define taskENTER_CRITICAL(mux) ((void)(mux))
+#define taskEXIT_CRITICAL(mux)  ((void)(mux))
+#endif

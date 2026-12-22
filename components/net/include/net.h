@@ -36,8 +36,9 @@ typedef struct {
 } net_status_t;
 
 /** Netif + event loop + Wi-Fi STA over the C6. Idempotent. Needs board_c6_power_on() first
- *  (ESP_ERR_INVALID_STATE otherwise); net_service_start() does both. timeout_ms is not used
- *  yet: the call is bounded by esp_hosted's own RPC timeouts. */
+ *  (ESP_ERR_INVALID_STATE otherwise, and nothing is created); net_service_start() does both.
+ *  Safe to call again after any error: each step runs once, a retry resumes where it stopped.
+ *  timeout_ms is not used yet: the call is bounded by esp_hosted's own RPC timeouts. */
 esp_err_t net_init(uint32_t timeout_ms);
 bool net_ready(void);
 /** C6 co-processor firmware version string ("2.x.y"), "-" if unknown. */
@@ -70,6 +71,10 @@ typedef enum {
 
 typedef void (*net_event_cb_t)(net_event_t ev, esp_err_t err);
 
+/** Starts the background service (task "net_svc"): powers the C6, runs net_init(), then
+ *  auto-connects to the stored network and reconnects after drops, reporting through the
+ *  callback. Returns ESP_OK at once if it is already running. If start-up fails the service
+ *  reports NET_EV_LINK_FAIL and ends; calling net_service_start() again retries. */
 esp_err_t net_service_start(void);
 /** Auto-connect (default on), stored in NVS (namespace "net", kept by net_forget()).
  *  Off: the service neither connects at start nor reconnects after a drop; an existing

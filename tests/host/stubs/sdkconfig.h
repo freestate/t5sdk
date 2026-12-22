@@ -25,3 +25,25 @@
 /* systime (components/systime/Kconfig, defaults) */
 #define CONFIG_SYSTIME_TZ         "UTC"
 #define CONFIG_SYSTIME_NTP_SERVER "pool.ntp.org"
+
+/* net (components/net/Kconfig, defaults) */
+#define CONFIG_NET_CONNECT_TIMEOUT_MS 15000
+#define CONFIG_NET_RETRY_MAX_MS       60000
+
+/* kbd: INT probe rate limit (components/kbd/Kconfig, default) */
+#define CONFIG_KBD_INT_PROBE_MIN_MS 100
+
+/* display (components/display/Kconfig, defaults) */
+#define CONFIG_DISPLAY_LANE_BITRATE_MBPS 965
+#define CONFIG_DISPLAY_DPI_CLOCK_MHZ     70
+#define CONFIG_DISPLAY_BACKLIGHT_PERCENT 80
+#define CONFIG_DISPLAY_LANDSCAPE_ROT180  1
+
+/* board (components/board/Kconfig, defaults; CONFIG_TAB5_I2C_XFER_TIMEOUT_MS is above) */
+#define CONFIG_TAB5_LCD_RST_LOW_MS    20
+#define CONFIG_TAB5_LCD_RST_SETTLE_MS 300
+#define CONFIG_TAB5_LCD_RST_DRIVE_PUSH_PULL 1
+
+/* storage (components/storage/Kconfig, defaults; STORAGE_FLASH_FORMAT_BLANK default n: undefined) */
+#define CONFIG_STORAGE_FLASH_PARTITION "storage"
+#define CONFIG_STORAGE_FLASH_BASE_PATH "/data"

@@ -36,7 +36,12 @@ typedef struct {
 /**
  * Bring the board up. Fatal errors (I2C bus, expanders, display) are returned;
  * optional parts (keyboard bus, IMU, RTC time) only log a warning.
- * Call once, early in app_main. Not thread-safe.
+ * Call early in app_main. Not thread-safe.
+ *
+ * Runs once: later calls touch no driver and return the first call's result,
+ * also if that was an error (a second run would re-apply the safe pin state and
+ * cut the C6, speaker and camera rails), and ignore their `cfg`. To retry or add
+ * a part afterwards, call its own init (display_init(), touch_init(), ...).
  */
 esp_err_t tab5_init(const tab5_config_t *cfg);
 
