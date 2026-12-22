@@ -19,6 +19,7 @@ code paths are the same lines that run on-device.
 |------------------|-------------------------------|-----------------------------------------------------------------------|
 | `test_rtc`       | `components/board/board_rtc.c`| BCD parse, VLF flag, one-hot weekday, `tm` range checks, set_utc writeout, I2C error paths |
 | `test_kbd`       | `components/kbd/kbd.c`        | event decode (string/modifier/presence), queue limits, `kbd_read`/`kbd_flush`, init guards |
+| `test_display`   | `components/display/display.c`| `display_init` twice is a no-op, `display_flip`/`display_blit` refuse before init, every init failure (incl. after the vsync semaphore) releases all it built |
 
 ## Conventions
 

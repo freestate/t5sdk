@@ -11,7 +11,7 @@ ROOT   := $(abspath ../..)
 STUBS  := $(abspath stubs)
 BUILD  := $(abspath build)
 
-TESTS  := test_rtc test_kbd
+TESTS  := test_rtc test_kbd test_display
 BINS   := $(addprefix $(BUILD)/,$(TESTS))
 
 INCLUDES := -I$(ROOT)/tests/host -I$(STUBS)

@@ -29,3 +29,9 @@
 /* net (components/net/Kconfig, defaults) */
 #define CONFIG_NET_CONNECT_TIMEOUT_MS 15000
 #define CONFIG_NET_RETRY_MAX_MS       60000
+
+/* display (components/display/Kconfig, defaults) */
+#define CONFIG_DISPLAY_LANE_BITRATE_MBPS 965
+#define CONFIG_DISPLAY_DPI_CLOCK_MHZ     70
+#define CONFIG_DISPLAY_BACKLIGHT_PERCENT 80
+#define CONFIG_DISPLAY_LANDSCAPE_ROT180  1
