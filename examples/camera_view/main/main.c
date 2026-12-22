@@ -12,7 +12,7 @@
 #include "tab5.h"
 #include "display.h"
 #include "camera.h"
-#include "nvs_flash.h"
+#include "storage.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
@@ -22,13 +22,15 @@ void app_main(void)
 {
     ESP_ERROR_CHECK(tab5_init(NULL));
 
-    /* the camera's white balance is stored in NVS (calibrate it with the diagnostics app) */
-    esp_err_t e = nvs_flash_init();
-    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        e = nvs_flash_init();
+    /* the camera's white balance is stored in NVS (calibrate it with the diagnostics app).
+     * storage_nvs_init() never erases: an unreadable NVS (full, or written by a newer IDF)
+     * is reported and kept. This example has no way to ask, so it runs on with the default
+     * white balance; an app with a UI asks "Erase all settings?" and only on yes calls
+     * storage_nvs_erase(STORAGE_CONFIRM_ERASE) (apps/diagnostics: Core > Storage). */
+    if (storage_nvs_init() != ESP_OK) {
+        ESP_LOGW(TAG, "NVS %s: default white balance, nothing saved, nothing erased",
+                 storage_nvs_state_str(storage_nvs_state()));
     }
-    ESP_ERROR_CHECK(e);
 
     ESP_ERROR_CHECK(camera_init());            /* releases CAM_RST, detects the sensor */
     ESP_ERROR_CHECK(camera_start());
