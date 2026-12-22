@@ -34,7 +34,9 @@ if (storage_nvs_init() != ESP_OK) {         // never erases: an unreadable NVS s
     // run on without stored settings; erase only after the user agreed:
     // storage_nvs_erase(STORAGE_CONFIRM_ERASE)  (see storage_nvs_state())
 }
-storage_flash_mount(NULL);                 // /data, formatted on the first boot
+if (storage_flash_mount(NULL) != ESP_OK) { // /data; never formats (see below)
+    // storage_flash_state(): BLANK (never formatted) or CORRUPT (damaged): run on without /data
+}
 if (storage_sd_ensure() == ESP_OK) {       // mounts /sdcard if a card is in; never formats it
     FILE *f = fopen("/sdcard/log.txt", "a");
     fprintf(f, "hello\n");
@@ -62,6 +64,17 @@ storage_sd_on_event(on_card, NULL);
 For a "safe to remove" button call `storage_sd_unmount()` after closing your files: `ensure()` then
 leaves the card alone until `storage_sd_mount()` is called. Auto-mount and the bus clock are
 runtime settings in NVS (`storage_sd_config_set()`). `examples/sd_files` shows the whole loop.
+
+## Internal flash not mountable?
+
+`storage_flash_mount()` never formats. A partition that has never been formatted reports
+`STORAGE_FLASH_BLANK`, a damaged one `STORAGE_FLASH_CORRUPT`; both stay as they are and the call
+returns `ESP_FAIL`. An app with a screen asks ("Internal storage is damaged. Format it? All files
+will be lost." with Cancel as the safe answer) and only on yes calls
+`storage_flash_format(STORAGE_CONFIRM_FORMAT)`, then `storage_flash_mount(NULL)` again — the
+diagnostics app does this on Core > Storage. A headless app logs it and runs on without `/data`.
+`CONFIG_STORAGE_FLASH_FORMAT_BLANK=y` lets the mount format a **blank** partition by itself (it has
+no files to lose); a damaged one is never formatted without the app.
 
 ## Good to know
 

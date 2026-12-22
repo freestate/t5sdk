@@ -23,4 +23,14 @@ menu "Tab5 storage"
         string "Internal flash mount point"
         default "/data"
 
+    config STORAGE_FLASH_FORMAT_BLANK
+        bool "Internal flash: format a blank partition on mount without asking"
+        default n
+        help
+            A blank partition (both LittleFS superblocks read as erased flash, 0xFF) has
+            never been formatted and holds no files. With this option storage_flash_mount()
+            formats such a partition by itself. Off (default): the mount reports
+            STORAGE_FLASH_BLANK and the app asks before storage_flash_format(), as for a
+            damaged partition. A damaged partition is never formatted without the app.
+
 endmenu

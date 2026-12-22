@@ -29,3 +29,7 @@
 /* net (components/net/Kconfig, defaults) */
 #define CONFIG_NET_CONNECT_TIMEOUT_MS 15000
 #define CONFIG_NET_RETRY_MAX_MS       60000
+
+/* storage (components/storage/Kconfig, defaults; STORAGE_FLASH_FORMAT_BLANK default n: undefined) */
+#define CONFIG_STORAGE_FLASH_PARTITION "storage"
+#define CONFIG_STORAGE_FLASH_BASE_PATH "/data"

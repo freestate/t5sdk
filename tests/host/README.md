@@ -20,6 +20,7 @@ code paths are the same lines that run on-device.
 | `test_rtc`       | `components/board/board_rtc.c`| BCD parse, VLF flag, one-hot weekday, `tm` range checks, set_utc writeout, I2C error paths |
 | `test_kbd`       | `components/kbd/kbd.c`        | event decode (string/modifier/presence), queue limits, `kbd_read`/`kbd_flush`, init guards |
 | `test_storage_nvs` | `components/storage/storage_nvs.c` | T-11: init never erases (`NO_FREE_PAGES`, `NEW_VERSION_FOUND` → `NEEDS_ERASE`), `storage_nvs_erase` refuses without `STORAGE_CONFIRM_ERASE`, erase + re-init with it |
+| `test_storage_flash` | `components/storage/storage_flash.c` | T-12: mount with `format_if_mount_failed = false`, failed mount → `BLANK` (superblocks 0xFF) / `CORRUPT` / `FAULT` without a format, `storage_flash_format` refuses without `STORAGE_CONFIRM_FORMAT` and while mounted |
 
 ## Conventions
 

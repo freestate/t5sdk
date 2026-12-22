@@ -125,7 +125,7 @@ Linking `net` adds esp_hosted to the app, which starts SDIO at boot — see
 | microSD (FAT) | `storage_sd_mount()`, `storage_sd_unmount()`, `storage_sd_mounted()`, `storage_sd_info()`, `storage_sd_check()` |
 | microSD raw access (tools) | `storage_sd_raw_begin()`, `storage_sd_raw_end()` — used by `sd_manage` |
 | microSD mount manager | `storage_sd_ensure()`, `storage_sd_state()`, `storage_sd_state_str()`, `storage_sd_on_event()`, `storage_sd_config_get()`, `storage_sd_config_set()`, `storage_sd_config_apply()` |
-| Internal flash (LittleFS) | `storage_flash_mount()`, `storage_flash_unmount()`, `storage_flash_mounted()`, `storage_flash_info()` |
+| Internal flash (LittleFS) | `storage_flash_mount()` (never formats), `storage_flash_unmount()`, `storage_flash_mounted()`, `storage_flash_info()`, `storage_flash_state()`, `storage_flash_state_str()`, `storage_flash_format(STORAGE_CONFIRM_FORMAT)` — only after the user said yes |
 | NVS | `storage_nvs_init()` (never erases), `storage_nvs_state()`, `storage_nvs_state_str()`, `storage_nvs_erase(STORAGE_CONFIRM_ERASE)` — only after the user said yes |
 
 ### `sd_manage` — microSD workshop (tools only) · [`sd_manage.h`](../components/sd_manage/include/sd_manage.h) · [README](../components/sd_manage/README.md)
