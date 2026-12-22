@@ -26,6 +26,7 @@
 #include "touch.h"
 #include "tests.h"
 #include "debug_console.h"
+#include "storage_check.h"
 #include "systime.h"
 #include "storage.h"
 #include "nvs_flash.h"
@@ -187,10 +188,9 @@ void app_main(void)
     ESP_LOGI(TAG, " PolyForm Noncommercial 1.0.0 - licences: github.com/freestate/t5sdk");
     ESP_LOGI(TAG, "=====================================================");
 
-    /* NVS: persistent settings (e.g. camera white balance); LittleFS on the internal flash */
-    if (storage_nvs_init() != ESP_OK) {
-        ESP_LOGW(TAG, "NVS init failed (settings will not persist)");
-    }
+    /* NVS: persistent settings (e.g. camera white balance), never erased without the user
+     * (an unreadable store is offered for erase on Core > Storage); LittleFS on the internal flash */
+    storage_check_boot();
     if (storage_flash_mount(NULL) == ESP_OK) {
         size_t total, used;
         storage_flash_info(&total, &used);
@@ -202,6 +202,7 @@ void app_main(void)
 
     /* 1. core */
     post_run("Core", "SoC", probe_core, NULL, T + 5000, POST_FAIL);
+    storage_check_report();
 
     /* 2. board: I2C + expanders + LCD reset (touch needs the panel out of reset) */
     post_run("Board", "I2C bus", board_bringup, NULL, T, POST_FAIL);
@@ -247,6 +248,7 @@ void app_main(void)
              post_status_str(post_overall()));
 
     ui_status_render();
+    storage_check_ask();                   /* unreadable settings: the dialog shows on the first screen */
 
     /* the UI loop runs above action / service tasks (POST_ACTION_PRIORITY 3,
      * kbd 3, net_svc 3): a busy action can never starve touch or drawing */

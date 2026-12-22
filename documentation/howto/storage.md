@@ -30,7 +30,10 @@ and a file written to and read back from the microSD card, with hot-plug.
 
 ```c
 ESP_ERROR_CHECK(tab5_init(NULL));
-ESP_ERROR_CHECK(storage_nvs_init());
+if (storage_nvs_init() != ESP_OK) {         // never erases: an unreadable NVS stays as it is
+    // run on without stored settings; erase only after the user agreed:
+    // storage_nvs_erase(STORAGE_CONFIRM_ERASE)  (see storage_nvs_state())
+}
 storage_flash_mount(NULL);                 // /data, formatted on the first boot
 if (storage_sd_ensure() == ESP_OK) {       // mounts /sdcard if a card is in; never formats it
     FILE *f = fopen("/sdcard/log.txt", "a");

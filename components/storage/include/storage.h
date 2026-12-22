@@ -8,7 +8,7 @@
  *                the VFS: plain fopen()/fread() under the base path (default "/sdcard")
  *   internal     LittleFS on the flash partition CONFIG_STORAGE_FLASH_PARTITION (default
  *                "storage", subtype littlefs), default base path "/data"
- *   NVS          storage_nvs_init(): nvs_flash_init() with erase-and-retry
+ *   NVS          storage_nvs_init(): nvs_flash_init(), never erases; storage_nvs_erase(token)
  *
  * The SDMMC controller is shared with the ESP32-C6 link (slot 1, net): mount and
  * unmount take board_sdmmc_lock() and release only slot 0, so Wi-Fi keeps running.
@@ -122,11 +122,35 @@ esp_err_t storage_flash_unmount(void);
 bool storage_flash_mounted(void);
 esp_err_t storage_flash_info(size_t *total_bytes, size_t *used_bytes);
 
-/* ---- NVS ------------------------------------------------------------------- */
+/* ---- NVS -------------------------------------------------------------------
+ * Nothing here erases on its own. An NVS partition the running IDF cannot use is reported
+ * (STORAGE_NVS_NEEDS_ERASE) and left as it is: the app asks the user ("Settings storage
+ * cannot be read. Erase all settings?") and only then calls storage_nvs_erase(). Without an
+ * answer (headless) the app runs on without stored settings.
+ */
 
-/** nvs_flash_init(); erases and retries if the partition is full or from a newer format
- *  (this loses the stored settings). Idempotent. */
+/** Confirm token for storage_nvs_erase(): no stray call can wipe the settings. */
+#define STORAGE_CONFIRM_ERASE 0x45524153u   /* "ERAS" */
+
+typedef enum {
+    STORAGE_NVS_UNINIT = 0,    /* storage_nvs_init() not called yet */
+    STORAGE_NVS_READY,         /* initialised, nvs_open() works */
+    STORAGE_NVS_NEEDS_ERASE,   /* full (ESP_ERR_NVS_NO_FREE_PAGES) or newer format
+                                  (ESP_ERR_NVS_NEW_VERSION_FOUND): usable only after an erase */
+    STORAGE_NVS_FAULT,         /* other error: no "nvs" partition, no memory, flash error */
+} storage_nvs_state_t;
+
+/** nvs_flash_init(). Never erases: on ESP_ERR_NVS_NO_FREE_PAGES / ESP_ERR_NVS_NEW_VERSION_FOUND
+ *  the error is returned and storage_nvs_state() is STORAGE_NVS_NEEDS_ERASE. Idempotent. */
 esp_err_t storage_nvs_init(void);
+storage_nvs_state_t storage_nvs_state(void);
+const char *storage_nvs_state_str(storage_nvs_state_t s);
+/** Erase the whole default NVS partition (every stored setting: Wi-Fi network, SD config,
+ *  camera calibration, ...) and initialise it again. Call only after the user said yes.
+ *  ESP_ERR_INVALID_ARG without confirm == STORAGE_CONFIRM_ERASE (nothing is touched).
+ *  Works in any state; NVS handles open at that moment become invalid (close them first).
+ *  Returns the result of the erase, else of the new nvs_flash_init(). */
+esp_err_t storage_nvs_erase(uint32_t confirm);
 
 #ifdef __cplusplus
 }

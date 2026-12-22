@@ -18,6 +18,8 @@
  *   sd info          microSD state, card (CSD) size, FAT size / free
  *   sd format --confirm   WIPE the card: fresh MBR + FAT32, then re-mount (own task;
  *                    refused while the card is mounted: unmount first)
+ *   nvs info         settings store (NVS) state
+ *   nvs erase --confirm   ERASE ALL SETTINGS (whole NVS partition), then init again
  *   restart          esp_restart()
  */
 #include <stdio.h>
@@ -164,11 +166,21 @@ static void run(char *cmd)
                 ESP_LOGW(TAG, "sd format: started");
             }
         }
+    } else if (!strcmp(argv[0], "nvs") && argc >= 2 && !strcmp(argv[1], "info")) {
+        ESP_LOGI(TAG, "nvs: %s", storage_nvs_state_str(storage_nvs_state()));
+    } else if (!strcmp(argv[0], "nvs") && argc >= 2 && !strcmp(argv[1], "erase")) {
+        if (argc < 3 || strcmp(argv[2], "--confirm")) {
+            ESP_LOGW(TAG, "nvs erase DELETES ALL SETTINGS (Wi-Fi, SD, camera, backlight). To go on: nvs erase --confirm");
+        } else {
+            esp_err_t e = storage_nvs_erase(STORAGE_CONFIRM_ERASE);
+            ESP_LOGW(TAG, "nvs erase: %s, now %s (restart to use the defaults)", esp_err_to_name(e),
+                     storage_nvs_state_str(storage_nvs_state()));
+        }
     } else if (!strcmp(argv[0], "restart")) {
         ESP_LOGW(TAG, "restart requested");
         esp_restart();
     } else {
-        ESP_LOGW(TAG, "commands: items | show <item> | act <item> <k> | rot l|p | tasks | bench | cancel | netdrop | sd info | sd format --confirm | tap <x> <y> | restart");
+        ESP_LOGW(TAG, "commands: items | show <item> | act <item> <k> | rot l|p | tasks | bench | cancel | netdrop | sd info | sd format --confirm | nvs info | nvs erase --confirm | tap <x> <y> | restart");
     }
 }
 

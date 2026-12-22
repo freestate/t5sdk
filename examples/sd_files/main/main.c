@@ -92,7 +92,10 @@ static void on_card(storage_sd_event_t ev, void *arg)
 void app_main(void)
 {
     ESP_ERROR_CHECK(tab5_init(NULL));
-    ESP_ERROR_CHECK(storage_nvs_init());
+    if (storage_nvs_init() != ESP_OK) {                 /* never erases; the SD config falls back to Kconfig */
+        ESP_LOGW(TAG, "NVS %s: running without stored settings (nothing was erased)",
+                 storage_nvs_state_str(storage_nvs_state()));
+    }
 
     if (storage_flash_mount(NULL) == ESP_OK) {          /* formats the partition on the first boot */
         boot_counter();

@@ -23,7 +23,7 @@ without a bound.
 | Connect to Wi-Fi | `net` | `net_service_start()` or `net_connect()` |
 | Get the correct time | `systime` | `systime_init()`, `systime_sync_ntp()` |
 | Store files (microSD, internal flash) | `storage` | `storage_sd_ensure()`, `storage_flash_mount()`, then `fopen()` |
-| Initialise NVS | `storage` | `storage_nvs_init()` |
+| Initialise NVS | `storage` | `storage_nvs_init()` (never erases: see `storage_nvs_state()`) |
 | Switch a 5 V output (Grove, USB-A) | `board` | `board_rail_set()` |
 | Talk to a chip on the internal I2C bus | `board` | `board_i2c_read_reg()`, `board_i2c_write_reg()` |
 | Read battery voltage / current | `board` | `board_ina226_read()` |
@@ -126,7 +126,7 @@ Linking `net` adds esp_hosted to the app, which starts SDIO at boot — see
 | microSD raw access (tools) | `storage_sd_raw_begin()`, `storage_sd_raw_end()` — used by `sd_manage` |
 | microSD mount manager | `storage_sd_ensure()`, `storage_sd_state()`, `storage_sd_state_str()`, `storage_sd_on_event()`, `storage_sd_config_get()`, `storage_sd_config_set()`, `storage_sd_config_apply()` |
 | Internal flash (LittleFS) | `storage_flash_mount()`, `storage_flash_unmount()`, `storage_flash_mounted()`, `storage_flash_info()` |
-| NVS | `storage_nvs_init()` |
+| NVS | `storage_nvs_init()` (never erases), `storage_nvs_state()`, `storage_nvs_state_str()`, `storage_nvs_erase(STORAGE_CONFIRM_ERASE)` — only after the user said yes |
 
 ### `sd_manage` — microSD workshop (tools only) · [`sd_manage.h`](../components/sd_manage/include/sd_manage.h) · [README](../components/sd_manage/README.md)
 

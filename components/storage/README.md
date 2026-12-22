@@ -13,7 +13,9 @@
 | `storage_sd_raw_begin(&card)`, `storage_sd_raw_end(remount)` | Raw card access for maintenance tools (`sd_manage` format), not for apps: brings the card up without mounting it (also a factory exFAT card), refuses while mounted, blocks `ensure()` until released; `raw_end(true)` mounts again through the manager |
 | `storage_flash_mount(path)` | LittleFS on partition `CONFIG_STORAGE_FLASH_PARTITION` (`storage`) at `path` (NULL = `/data`); formats an empty partition on the first mount (LittleFS logs "Corrupted dir pair" once — expected). `ESP_ERR_NOT_FOUND` without the partition |
 | `storage_flash_info(&total, &used)` | |
-| `storage_nvs_init()` | `nvs_flash_init()`, erases and retries when the partition is full or from a newer format |
+| `storage_nvs_init()` | `nvs_flash_init()`. **Never erases.** A partition that is full (`ESP_ERR_NVS_NO_FREE_PAGES`) or from a newer NVS format (`ESP_ERR_NVS_NEW_VERSION_FOUND`, e.g. after flashing an older IDF build) returns that error and stays as it is; `storage_nvs_state()` is then `STORAGE_NVS_NEEDS_ERASE`. Run on without stored settings |
+| `storage_nvs_state()`, `storage_nvs_state_str()` | `UNINIT` · `READY` · `NEEDS_ERASE` (usable only after an erase) · `FAULT` (no `nvs` partition, no memory, flash error) |
+| `storage_nvs_erase(STORAGE_CONFIRM_ERASE)` | Erases **all** stored settings (Wi-Fi network, SD config, camera calibration, …) and initialises NVS again. Call it only after asking the user ("Settings storage cannot be read. Erase all settings?" with "Keep, run without settings" as the safe answer); headless apps never call it on their own. `ESP_ERR_INVALID_ARG` without the token |
 
 **Who mounts the card.** `storage` owns it. Apps call `storage_sd_ensure()` and use plain paths;
 they never need `storage_sd_mount()`. `storage_sd_mount()` / `storage_sd_unmount()` are for an
