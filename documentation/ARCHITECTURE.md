@@ -96,7 +96,7 @@ Shared hardware has exactly one owner, and the owner is visible in the API.
 | Resource | Owner | How others use it |
 |---|---|---|
 | Internal I2C bus (G31/G32) | `board` | `board_i2c_*()` — one mutex around every transfer and every recovery |
-| IO expander registers | `board` (private) | Read-only: `board_iox_snapshot()` |
+| IO expander registers | `board` (private) | Reads: `board_iox_snapshot()`. Free pins only: `board_iox_output_write()` (refuses the rail, reset and `PWROFF_PULSE` pins with `ESP_ERR_NOT_ALLOWED`) |
 | Power rails (SPK, EXT5V, USB5V, WLAN) | reference-counted per owner | `board_rail_set(rail, "owner", on)` — a rail stays on while any owner holds it |
 | Reset lines (LCD, TP, CAM) | `board` | `board_reset_line(line, asserted)` |
 | Keyboard bus (I2C1, G0/G1) | the `kbd` task | Characters through a queue: `kbd_read()` |
@@ -106,8 +106,10 @@ Shared hardware has exactly one owner, and the owner is visible in the API.
 | I2S | `audio` | `audio_read()` / `audio_write()` |
 | Frame buffers | `display` | `display_flip()`, `display_blit()`; LVGL through `tab5_lvgl` |
 
-Deliberately never driven by the firmware: the charger lines (`CHG_EN`, `nCHG_QC_EN`) and
-`PWROFF_PULSE` (it switches the device off).
+Never driven by the SDK on its own: the charger lines (`CHG_EN`, `nCHG_QC_EN`; an app may set
+them with `board_iox_output_write()`) and `PWROFF_PULSE` (it switches the device off). The SDK
+drives `PWROFF_PULSE` only when an app calls `board_pwroff_pulse()` explicitly (no SDK code
+does; the pulse is not yet verified on hardware), and `board_iox_output_write()` refuses it.
 
 Known gap: `esp_codec_dev` and `esp_video` (SCCB) use the I2C bus handle directly, so a bus
 recovery is not serialised against them. They only talk while audio or camera are being set up.

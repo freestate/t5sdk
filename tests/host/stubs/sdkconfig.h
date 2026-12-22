@@ -29,3 +29,8 @@
 /* net (components/net/Kconfig, defaults) */
 #define CONFIG_NET_CONNECT_TIMEOUT_MS 15000
 #define CONFIG_NET_RETRY_MAX_MS       60000
+
+/* board (components/board/Kconfig, defaults; CONFIG_TAB5_I2C_XFER_TIMEOUT_MS is above) */
+#define CONFIG_TAB5_LCD_RST_LOW_MS    20
+#define CONFIG_TAB5_LCD_RST_SETTLE_MS 300
+#define CONFIG_TAB5_LCD_RST_DRIVE_PUSH_PULL 1

@@ -37,7 +37,7 @@ Bus scan at 400 kHz found: `0x10 0x28 0x32 0x36 0x40 0x41 0x43 0x44 0x55 0x68`.
   * `E2.P0`: `WLAN_PWR_EN` (Powers ESP32-C6 wireless module) — ✅ set HIGH → C6 enumerates over SDIO, Wi-Fi works (esp_hosted)
   * `E2.P1`, `E2.P2`: ⚠️ **not in original list** — configured as inputs without pull resistors, function unknown
   * `E2.P3`: `USB5V_EN` (USB-A Host 5V VBUS enable) — 🟡 output, factory state LOW
-  * `E2.P4`: `PWROFF_PLUSE` (System power-off pulse) — 🟡 output, LOW. **Deliberately never touched** by t5sdk
+  * `E2.P4`: `PWROFF_PLUSE` (System power-off pulse) — 🟡 output, LOW. Never touched by t5sdk on its own: driven only by an explicit `board_pwroff_pulse()` call (vendor sequence, unverified on hardware); `board_iox_output_write()` refuses it
   * `E2.P5`: `nCHG_QC_EN` (IP2326 Quick Charge enable, active low) — 🟡 output, factory state LOW (= QC enabled). t5sdk leaves it as found; M5Stack's reference init sets it HIGH (QC off) → open decision
   * `E2.P6`: `CHG_STAT` (IP2326 charging status input) — 🟡 input; read 1 on one boot and 0 on the next, meaning not mapped
   * `E2.P7`: `CHG_EN` (IP2326 charge enable) — 🟡 output, factory state HIGH

@@ -41,7 +41,7 @@
 /* ---- PI4IOE5V6408 #2 (0x44) pins ---------------------------------------- */
 #define IOX2_P_WLAN_PWR_EN       0     /* "E2.P0", BSP name: BSP_WIFI_EN      */
 #define IOX2_P_USB5V_EN          3
-#define IOX2_P_PWROFF_PULSE      4     /* [UD] NEVER touched by this firmware */
+#define IOX2_P_PWROFF_PULSE      4     /* [UD] driven only by board_pwroff_pulse() */
 #define IOX2_P_NCHG_QC_EN        5     /* [UD] */
 #define IOX2_P_CHG_STAT          6     /* [UD] input */
 #define IOX2_P_CHG_EN            7     /* [UD] */

@@ -99,13 +99,16 @@ static inline int board_iox_level(const board_iox_regs_t *r, int p)
 }
 /** Schematic name of an expander pin (chip 1 = 0x43, 2 = 0x44), "?" if unknown. */
 const char *board_iox_pin_name(int chip, int pin);
-/** Drive one expander pin as a push-pull output (chip 1 = 0x43, 2 = 0x44; pin 0..7): a
- *  read-modify-write under the per-chip expander lock, so pins this firmware owns are not
- *  disturbed. Pin meaning stays with the caller (map charger, antenna, ... lines via the
- *  documented IOX1_P_* / IOX2_P_* constants in board_pins.h). */
+/** Drive one free expander pin as a push-pull output (chip 1 = 0x43, 2 = 0x44; pin 0..7): a
+ *  read-modify-write under the per-chip expander lock, so the other pins are not disturbed.
+ *  Pin meaning stays with the caller (map charger, antenna, ... lines via the documented
+ *  IOX1_P_* / IOX2_P_* constants in board_pins.h). ESP_ERR_NOT_ALLOWED, nothing written, for a
+ *  pin an API owns: the rails (board_rail_set()), the reset lines LCD_RST / TP_RST / CAM_RST
+ *  (board_reset_line()) and PWROFF_PULSE (board_pwroff_pulse()). */
 esp_err_t board_iox_output_write(uint8_t chip, uint8_t pin, bool level);
 /** Vendor power-off pulse (M5Tab5-UserDemo bsp_generate_poweroff_signal): PWROFF_PULSE (E2.P4)
- *  via OUT-latch read-modify-write, 3x { set, 100 ms, clear, 100 ms }. */
+ *  via OUT-latch read-modify-write, 3x { set, 100 ms, clear, 100 ms }. The only way the SDK
+ *  drives that pin; it is never called implicitly. Not yet verified on hardware. */
 esp_err_t board_pwroff_pulse(void);
 
 /* ---- Rails (enables on the expanders), shared by owners ------------------ */
