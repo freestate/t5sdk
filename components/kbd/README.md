@@ -1,12 +1,13 @@
 # kbd — Tab5 Keyboard accessory (A164)
 
 I2C on G0/G1 (own bus, I2C1), INT on G50, address 0x6D. One task owns the bus: hot-plug (ACK
-check every second), "string mode" setup, event reads. Characters arrive through a queue.
+check every second; while absent an INT edge probes early, at most once per
+`CONFIG_KBD_INT_PROBE_MIN_MS`, default 100 ms), "string mode" setup, event reads. Characters arrive through a queue.
 
 | Function | Notes |
 |---|---|
 | `kbd_init()` | Bus + task. `ESP_ERR_INVALID_STATE` if G0/G1 are stuck low |
-| `kbd_init_on_bus(bus)` | Task on a bus the caller owns (on G0/G1): no own bus, no bus recovery. The task adds its 0x6D device there and resets that bus on a probe timeout. `NULL` = `kbd_init()` |
+| `kbd_init_on_bus(bus)` | Task on a bus the caller owns (on G0/G1): no own bus, no bus recovery. The task adds its 0x6D device there; on a probe timeout it backs off and logs once, but never resets the caller's bus (HARDWARE_TRAPS #5; only its own bus is reset). `NULL` = `kbd_init()` |
 | `kbd_read(out, max)` | Characters typed since the last call, non-blocking. Printable keys as ASCII, special keys as `KBD_KEY_*` (Backspace 0x08, Tab 0x09, Enter 0x0D, Esc 0x1B, Del 0x7F, arrows 0x11–0x14 = LVGL's `LV_KEY_*`) |
 | `kbd_read_events(out, max)` | Key events since the last call, non-blocking: `kbd_event_t` {key, mods, pressed}, one press + one release per key (string mode reports keys, not switch transitions). `key` as in `kbd_read`, `mods` = `KBD_MOD_CTRL` / `KBD_MOD_ALT` |
 | `kbd_flush()` | Drop pending characters and events |
