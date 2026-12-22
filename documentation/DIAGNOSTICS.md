@@ -45,7 +45,7 @@ Wi-Fi item updates when they are done.
 
 Every check has a time limit. A part that hangs ends up as `FAIL` or `WARN`, never as a frozen screen.
 
-A healthy Tab5 without the keyboard shows **19 OK, 0 WARN, 0 FAIL, 1 N/F**.
+A healthy Tab5 without the keyboard shows **20 OK, 0 WARN, 0 FAIL, 1 N/F**.
 
 ## 3. What is checked
 
@@ -54,6 +54,7 @@ A healthy Tab5 without the keyboard shows **19 OK, 0 WARN, 0 FAIL, 1 N/F**.
 | Core | SoC | ESP32-P4 revision, cores, clock; licence and notices |
 | Core | Flash | 16 MB, chip ID, partitions, LittleFS on the `storage` partition (`/data`) |
 | Core | PSRAM | 32 MB present, write/read pattern test (4 MB) |
+| Core | Storage | Settings (NVS) readable, files (`/data`, LittleFS) mounted. Nothing is ever erased or formatted on its own: see below |
 | Board | I2C bus | Bus recovery if stuck, all expected chips answer (expanders, power monitor, RTC, touch, IMU, audio codecs) |
 | Board | IO expanders | Both expanders present, pin states, safe state applied |
 | Board | Power rails | Battery-side voltage (INA226), state of the 5 V outputs |
@@ -79,13 +80,15 @@ Some checks need you: open the item and tap its buttons.
 |---|---|---|
 | Audio > Record & play | `Tone 1 kHz`, `Record 5 s`, `Play`, `Vol -` / `Vol +` | A clear tone from the speaker; your recording played back. The level meters move while recording |
 | Camera > SC2356 | `Live view`, `White bal.`, `Warmer` / `Cooler` | A live picture. `White bal.`: point the camera at white paper; the result is saved on the device |
-| ESP32-C6 > Wi-Fi | `Connect`, `Forget`, `Auto-connect` | Scan → pick a network → type the password → connected, with IP address and time. `Auto-connect` switches between ON (connect at boot, reconnect after a drop; default) and OFF (only with `Connect`); the row above it shows the state, and it is kept across restarts and `Forget` |
+| ESP32-C6 > Wi-Fi | `Connect`, `Forget`, `Auto-connect` | Scan → pick a network → type the password → connected, with IP address and time. `Forget` asks first. `Auto-connect` switches between ON (connect at boot, reconnect after a drop; default) and OFF (only with `Connect`); the row above it shows the state, and it is kept across restarts and `Forget` |
 | Removable > microSD | `Speed test`, `Mount` / `Unmount`, `Format` | Speed test writes and reads back 4 MB (about 4.5 / 1.4 MB/s). `Unmount` before pulling the card; an inserted card is mounted automatically within ~5 s (`Mount` mounts at once, and after an `Unmount`). `Format` erases the whole card (new MBR + FAT32; also factory exFAT cards, which cannot be mounted otherwise): only while unmounted, after two confirmations; the item shows the elapsed time while it runs (a 512 GB card takes minutes) and the result afterwards. A card pulled out while the item is open shows "card removed". At boot the card is mounted by the storage mount manager (NVS `storage`/`sd.auto_mount`, default on) |
 | Display > Panel | Backlight slider | Tap or drag the bar: brightness follows at once (1 … 100 %), kept across restarts |
 | Display > On-screen keys | `Test input`, `Keys -` / `Keys +` | The keyboard opens; `Keys -/+` changes the key size (saved) |
 | Board > I2C bus | `Recover bus` | Forces a bus recovery; all chips should answer again |
+| Core > Storage | `Erase settings`, `Format /data` (only when needed) | Shown only when the settings cannot be read (full, or written by a newer ESP-IDF) or `/data` cannot be mounted (never formatted, or damaged). The app then asks right after boot: "Settings unreadable. Erase?" (`Keep, run without settings` / `Erase all settings`) and "Format internal storage?" (`Cancel, keep it as it is` / `Format - ERASES ALL FILES`), each with a second "Really …?" question. Cancel, or no answer within 60 s, keeps everything and the app runs on without settings or `/data`; the buttons stay for later |
 
-The Wi-Fi password is stored on the device **in plain text** (NVS flash). `Forget` deletes it.
+The Wi-Fi password is stored on the device **in plain text** (NVS flash). `Forget` deletes it
+(after "Forget the stored network?" with `Cancel` as the safe answer).
 Do not hand on a unit with a password you care about still stored.
 
 ## 5. Reporting a problem

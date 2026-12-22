@@ -23,6 +23,9 @@ code paths are the same lines that run on-device.
 | `test_display`   | `components/display/display.c`| `display_init` twice is a no-op, `display_flip`/`display_blit` refuse before init, every init failure (incl. after the vsync semaphore) releases all it built |
 | `test_tab5`      | `components/tab5/tab5.c`      | `tab5_init` runs once: a second call (also after a failure, also with another config) calls no stage init and returns the first result |
 | `test_power`     | `components/board/board_power.c` + `pi4ioe5v6408.c` | safe boot state, `board_rtc_init` on every init (non-fatal), rail owners (shared, idempotent, full table), `board_iox_output_write` refusing owned pins, power-off pulse, second `board_power_init` (F3-4, characterised) |
+| `test_storage_nvs` | `components/storage/storage_nvs.c` | T-11: init never erases (`NO_FREE_PAGES`, `NEW_VERSION_FOUND` → `NEEDS_ERASE`), `storage_nvs_erase` refuses without `STORAGE_CONFIRM_ERASE`, erase + re-init with it |
+| `test_storage_flash` | `components/storage/storage_flash.c` | T-12: mount with `format_if_mount_failed = false`, failed mount → `BLANK` (superblocks 0xFF) / `CORRUPT` / `FAULT` without a format, `storage_flash_format` refuses without `STORAGE_CONFIRM_FORMAT` and while mounted |
+| `test_sd_manage` | `components/sd_manage/sd_manage.c` | T-19 regression lock: `sdm_format` refuses without `SDM_CONFIRM_WIPE` before touching the card; with it: FAT32 + re-mount, failed mkfs gives the card back without a re-mount |
 
 ## Conventions
 

@@ -8,8 +8,8 @@ to it over SDIO, and from then on you can use the normal ESP-IDF `esp_wifi` API 
 
 ## 1. Add the component and its settings
 
-- `CMakeLists.txt`: add `${SDK}/net` to `EXTRA_COMPONENT_DIRS`.
-- `main/CMakeLists.txt`: `PRIV_REQUIRES … net systime nvs_flash`.
+- `CMakeLists.txt`: add `${SDK}/net` and `${SDK}/storage` to `EXTRA_COMPONENT_DIRS`.
+- `main/CMakeLists.txt`: `PRIV_REQUIRES … net systime storage`.
 - `sdkconfig.defaults`: copy the Wi-Fi block from the example. All lines are required:
   `CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n` (otherwise the C6 is reset before it has
   power and never starts; `net` refuses to build without it —
@@ -20,7 +20,7 @@ to it over SDIO, and from then on you can use the normal ESP-IDF `esp_wifi` API 
 
 ```c
 ESP_ERROR_CHECK(tab5_init(NULL));        // first: it protects the C6 before it is powered
-ESP_ERROR_CHECK(nvs_flash_init());       // the network is stored in NVS (see the example for the full init)
+storage_nvs_init();                      // the network is stored in NVS; never erases (see the example)
 net_set_callback(on_net_event);
 ESP_ERROR_CHECK(net_service_start());    // powers the C6, then starts esp_hosted
 ```

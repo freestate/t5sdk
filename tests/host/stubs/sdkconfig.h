@@ -43,3 +43,7 @@
 #define CONFIG_TAB5_LCD_RST_LOW_MS    20
 #define CONFIG_TAB5_LCD_RST_SETTLE_MS 300
 #define CONFIG_TAB5_LCD_RST_DRIVE_PUSH_PULL 1
+
+/* storage (components/storage/Kconfig, defaults; STORAGE_FLASH_FORMAT_BLANK default n: undefined) */
+#define CONFIG_STORAGE_FLASH_PARTITION "storage"
+#define CONFIG_STORAGE_FLASH_BASE_PATH "/data"

@@ -16,7 +16,7 @@
 #include "tab5_lvgl.h"
 #include "net.h"
 #include "systime.h"
-#include "nvs_flash.h"
+#include "storage.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -110,12 +110,14 @@ void app_main(void)
 {
     ESP_ERROR_CHECK(tab5_init(NULL));                 /* first: releases SDIO D3 before the C6 is powered */
 
-    esp_err_t e = nvs_flash_init();                   /* Wi-Fi credentials live in NVS */
-    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase();
-        e = nvs_flash_init();
+    /* Wi-Fi credentials live in NVS. storage_nvs_init() never erases: an unreadable NVS (full,
+     * or written by a newer IDF) is reported and kept, and the example runs on without a stored
+     * network. To recover, ask the user first ("Erase all settings?", safe answer "Keep") and
+     * only on yes call storage_nvs_erase(STORAGE_CONFIRM_ERASE), as apps/diagnostics does. */
+    if (storage_nvs_init() != ESP_OK) {
+        ESP_LOGW(TAG, "NVS %s: no stored network, nothing saved, nothing erased",
+                 storage_nvs_state_str(storage_nvs_state()));
     }
-    ESP_ERROR_CHECK(e);
 
     xTaskCreate(time_task, "time", 4096, NULL, 2, &s_time_task);
     net_set_callback(on_net_event);

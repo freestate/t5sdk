@@ -7,8 +7,9 @@
  *   microSD      FAT over SDMMC slot 0 (4-bit, G39..G44, IO powered by LDO_VO4), mounted into
  *                the VFS: plain fopen()/fread() under the base path (default "/sdcard")
  *   internal     LittleFS on the flash partition CONFIG_STORAGE_FLASH_PARTITION (default
- *                "storage", subtype littlefs), default base path "/data"
- *   NVS          storage_nvs_init(): nvs_flash_init() with erase-and-retry
+ *                "storage", subtype littlefs), default base path "/data"; never formatted
+ *                without storage_flash_format(token)
+ *   NVS          storage_nvs_init(): nvs_flash_init(), never erases; storage_nvs_erase(token)
  *
  * The SDMMC controller is shared with the ESP32-C6 link (slot 1, net): mount and
  * unmount take board_sdmmc_lock() and release only slot 0, so Wi-Fi keeps running.
@@ -113,20 +114,72 @@ esp_err_t storage_sd_raw_begin(sdmmc_card_t **card);
  *  storage_sd_unmount() hold; events as for ensure()) and return its result. */
 esp_err_t storage_sd_raw_end(bool remount);
 
-/* ---- internal flash (LittleFS) -------------------------------------------- */
+/* ---- internal flash (LittleFS) --------------------------------------------
+ * The mount never formats. A partition without a mountable LittleFS is reported and left
+ * as it is: the app asks the user ("Internal storage is damaged. Format it? All files will
+ * be lost.", Cancel keeps running without /data) and only then calls storage_flash_format().
+ * Headless apps never format on their own.
+ */
 
-/** Mount the LittleFS partition at base_path (NULL = CONFIG_STORAGE_FLASH_BASE_PATH);
- *  formats it if it holds no LittleFS yet. ESP_ERR_NOT_FOUND if the partition is missing. */
+/** Confirm token for storage_flash_format(). */
+#define STORAGE_CONFIRM_FORMAT 0x46524D54u   /* "FRMT" */
+
+typedef enum {
+    STORAGE_FLASH_UNMOUNTED = 0,  /* not tried yet, unmounted, or formatted and not mounted again */
+    STORAGE_FLASH_READY,          /* mounted at the base path */
+    STORAGE_FLASH_NO_PARTITION,   /* no CONFIG_STORAGE_FLASH_PARTITION in the partition table */
+    STORAGE_FLASH_BLANK,          /* no LittleFS, both superblocks (blocks 0, 1) read as erased
+                                     flash (0xFF): never formatted, no files to lose */
+    STORAGE_FLASH_CORRUPT,        /* no mountable LittleFS, but data on the partition: a
+                                     damaged LittleFS or another file system; a format loses it */
+    STORAGE_FLASH_FAULT,          /* other error: no memory, VFS full, flash read error */
+} storage_flash_state_t;
+
+/** Mount the LittleFS partition at base_path (NULL = CONFIG_STORAGE_FLASH_BASE_PATH). Never
+ *  formats (unless CONFIG_STORAGE_FLASH_FORMAT_BLANK=y and the partition is BLANK).
+ *  ESP_ERR_NOT_FOUND if the partition is missing, ESP_FAIL if it holds no mountable LittleFS
+ *  (storage_flash_state() tells BLANK from CORRUPT), ESP_ERR_INVALID_STATE if mounted. */
 esp_err_t storage_flash_mount(const char *base_path);
 esp_err_t storage_flash_unmount(void);
 bool storage_flash_mounted(void);
 esp_err_t storage_flash_info(size_t *total_bytes, size_t *used_bytes);
+storage_flash_state_t storage_flash_state(void);
+const char *storage_flash_state_str(storage_flash_state_t s);
+/** Format the LittleFS partition: every file on it is lost. Call only after the user said
+ *  yes, then storage_flash_mount(). ESP_ERR_INVALID_ARG without confirm ==
+ *  STORAGE_CONFIRM_FORMAT, ESP_ERR_INVALID_STATE while mounted (unmount first),
+ *  ESP_ERR_NOT_FOUND without the partition. Afterwards the state is UNMOUNTED. */
+esp_err_t storage_flash_format(uint32_t confirm);
 
-/* ---- NVS ------------------------------------------------------------------- */
+/* ---- NVS -------------------------------------------------------------------
+ * Nothing here erases on its own. An NVS partition the running IDF cannot use is reported
+ * (STORAGE_NVS_NEEDS_ERASE) and left as it is: the app asks the user ("Settings storage
+ * cannot be read. Erase all settings?") and only then calls storage_nvs_erase(). Without an
+ * answer (headless) the app runs on without stored settings.
+ */
 
-/** nvs_flash_init(); erases and retries if the partition is full or from a newer format
- *  (this loses the stored settings). Idempotent. */
+/** Confirm token for storage_nvs_erase(): no stray call can wipe the settings. */
+#define STORAGE_CONFIRM_ERASE 0x45524153u   /* "ERAS" */
+
+typedef enum {
+    STORAGE_NVS_UNINIT = 0,    /* storage_nvs_init() not called yet */
+    STORAGE_NVS_READY,         /* initialised, nvs_open() works */
+    STORAGE_NVS_NEEDS_ERASE,   /* full (ESP_ERR_NVS_NO_FREE_PAGES) or newer format
+                                  (ESP_ERR_NVS_NEW_VERSION_FOUND): usable only after an erase */
+    STORAGE_NVS_FAULT,         /* other error: no "nvs" partition, no memory, flash error */
+} storage_nvs_state_t;
+
+/** nvs_flash_init(). Never erases: on ESP_ERR_NVS_NO_FREE_PAGES / ESP_ERR_NVS_NEW_VERSION_FOUND
+ *  the error is returned and storage_nvs_state() is STORAGE_NVS_NEEDS_ERASE. Idempotent. */
 esp_err_t storage_nvs_init(void);
+storage_nvs_state_t storage_nvs_state(void);
+const char *storage_nvs_state_str(storage_nvs_state_t s);
+/** Erase the whole default NVS partition (every stored setting: Wi-Fi network, SD config,
+ *  camera calibration, ...) and initialise it again. Call only after the user said yes.
+ *  ESP_ERR_INVALID_ARG without confirm == STORAGE_CONFIRM_ERASE (nothing is touched).
+ *  Works in any state; NVS handles open at that moment become invalid (close them first).
+ *  Returns the result of the erase, else of the new nvs_flash_init(). */
+esp_err_t storage_nvs_erase(uint32_t confirm);
 
 #ifdef __cplusplus
 }

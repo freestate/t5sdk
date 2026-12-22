@@ -15,3 +15,10 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t s);
 SemaphoreHandle_t xSemaphoreCreateBinary(void);
 void vSemaphoreDelete(SemaphoreHandle_t s);
 BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t s, BaseType_t *higher_prio_task_woken);
+
+/* statically allocated mutex (configSUPPORT_STATIC_ALLOCATION); each test defines the call */
+#ifndef HOST_STATIC_SEMAPHORE
+#define HOST_STATIC_SEMAPHORE
+typedef struct { void *pad[10]; } StaticSemaphore_t;
+SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *buf);
+#endif

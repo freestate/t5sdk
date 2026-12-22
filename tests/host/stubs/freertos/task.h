@@ -23,8 +23,4 @@ BaseType_t xTaskNotifyGive(TaskHandle_t task);
 void vTaskNotifyGiveFromISR(TaskHandle_t task, BaseType_t *higherPriorityTaskWoken);
 void vTaskStartScheduler(void);
 
-/* ESP-IDF SMP critical sections: a spinlock object, no-ops on the single-threaded host */
-typedef struct { int unused; } portMUX_TYPE;
-#define portMUX_INITIALIZER_UNLOCKED { 0 }
-#define taskENTER_CRITICAL(mux) ((void)(mux))
-#define taskEXIT_CRITICAL(mux)  ((void)(mux))
+/* portMUX_TYPE and taskENTER/EXIT_CRITICAL: in FreeRTOS.h (IDF: portmacro.h) */

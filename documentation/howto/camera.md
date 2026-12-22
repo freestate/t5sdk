@@ -9,8 +9,8 @@ the ESP32-P4's image processor turns it into RGB565. The `camera` component wrap
 
 ## 1. Add the component and its settings
 
-- `CMakeLists.txt`: add `${SDK}/camera`.
-- `main/CMakeLists.txt`: `PRIV_REQUIRES … camera nvs_flash`.
+- `CMakeLists.txt`: add `${SDK}/camera` and `${SDK}/storage` (for `storage_nvs_init()`).
+- `main/CMakeLists.txt`: `PRIV_REQUIRES … camera storage`.
 - `sdkconfig.defaults`: copy the camera block from the example. The tuning file path is
   **relative to your project directory**; adjust it if your app is not in `examples/`:
 
@@ -25,7 +25,7 @@ the ESP32-P4's image processor turns it into RGB565. The `camera` component wrap
 
 ```c
 ESP_ERROR_CHECK(tab5_init(NULL));
-ESP_ERROR_CHECK(nvs_flash_init());          // white balance is stored in NVS
+storage_nvs_init();                         // white balance is stored in NVS; never erases it
 ESP_ERROR_CHECK(camera_init());             // releases the camera from reset, checks its ID
 ESP_ERROR_CHECK(camera_start());
 
