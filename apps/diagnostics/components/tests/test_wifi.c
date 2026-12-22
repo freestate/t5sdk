@@ -7,7 +7,7 @@
  * Boot: only starts the net service (link to the C6, auto-connect, reconnect)
  * and returns at once; the service reports through on_net(), which also runs
  * the NTP sync (systime) after every new connection.
- * Buttons: [Connect] scan -> choose -> password -> connect (stored), [Forget].
+ * Buttons: [Connect] scan -> choose -> password -> connect (stored), [Forget] (asks first).
  */
 #include <stdio.h>
 #include <string.h>
@@ -169,10 +169,27 @@ static void act_auto(int it)
     show_auto(it);
 }
 
+/* [Forget]: deletes SSID + password from NVS, so it asks first (Cancel is the safe answer;
+ * no UI or a timeout also cancel). Re-entering needs the password, which may not be at hand. */
 static void act_forget(int it)
 {
-    net_forget();
-    post_fact_live(it, "State", "stored network forgotten");
+    char ssid[33] = "";
+    if (!net_has_saved(ssid, sizeof(ssid))) {
+        post_fact_live(it, "State", "no stored network");
+        return;
+    }
+    static const char *const ask[] = { "Cancel", "Forget" };
+    const char *det[] = { "keep the stored network", ssid };
+    if (post_ui_choose("Forget the stored network?", ask, det, 2, 30000) != 1) {
+        post_fact_live(it, "State", "forget cancelled");
+        return;
+    }
+    esp_err_t e = net_forget();
+    if (e == ESP_OK) {
+        post_fact_live(it, "State", "stored network forgotten");
+    } else {
+        post_fact_live(it, "State", "forget failed: %s", esp_err_to_name(e));
+    }
     show_status(it);
 }
 

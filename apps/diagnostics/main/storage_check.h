@@ -9,7 +9,7 @@
  */
 #pragma once
 
-/** Early in app_main: storage_nvs_init(), never erasing. */
+/** Early in app_main: storage_nvs_init() and storage_flash_mount(), never erasing or formatting. */
 void storage_check_boot(void);
 /** Create the Core > Storage item with the state and, if needed, the repair actions. */
 void storage_check_report(void);

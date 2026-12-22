@@ -188,15 +188,10 @@ void app_main(void)
     ESP_LOGI(TAG, " PolyForm Noncommercial 1.0.0 - licences: github.com/freestate/t5sdk");
     ESP_LOGI(TAG, "=====================================================");
 
-    /* NVS: persistent settings (e.g. camera white balance), never erased without the user
-     * (an unreadable store is offered for erase on Core > Storage); LittleFS on the internal flash */
+    /* NVS: persistent settings (e.g. camera white balance); LittleFS on the internal flash.
+     * Neither is ever erased or formatted without the user: an unreadable store is offered
+     * for erase / format on Core > Storage, with a dialog after the first render */
     storage_check_boot();
-    if (storage_flash_mount(NULL) == ESP_OK) {
-        size_t total, used;
-        storage_flash_info(&total, &used);
-        post_fact(post_item("Core", "Flash"), "Filesystem", "LittleFS " CONFIG_STORAGE_FLASH_BASE_PATH ", %u of %u KB used",
-                  (unsigned)(used >> 10), (unsigned)(total >> 10));
-    }
 
     const uint32_t T = CONFIG_POST_PROBE_TIMEOUT_MS;
 
@@ -248,7 +243,7 @@ void app_main(void)
              post_status_str(post_overall()));
 
     ui_status_render();
-    storage_check_ask();                   /* unreadable settings: the dialog shows on the first screen */
+    storage_check_ask();                   /* unreadable settings / files: the dialog shows on the first screen */
 
     /* the UI loop runs above action / service tasks (POST_ACTION_PRIORITY 3,
      * kbd 3, net_svc 3): a busy action can never starve touch or drawing */
