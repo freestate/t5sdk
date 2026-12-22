@@ -17,6 +17,7 @@ BaseType_t xTaskCreate(void (*fn)(void *), const char *name, uint32_t stackDepth
 BaseType_t xTaskCreateWithCaps(void (*fn)(void *), const char *name, uint32_t stackDepth,
                                void *params, unsigned int prio, TaskHandle_t *handle, uint32_t caps);
 void vTaskDelay(TickType_t ticks);
+void vTaskDelete(TaskHandle_t task);
 BaseType_t ulTaskNotifyTake(BaseType_t xReceiveMessage, TickType_t xBlockTime);
 BaseType_t xTaskNotifyGive(TaskHandle_t task);
 void vTaskNotifyGiveFromISR(TaskHandle_t task, BaseType_t *higherPriorityTaskWoken);

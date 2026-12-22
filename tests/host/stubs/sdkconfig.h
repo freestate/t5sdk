@@ -25,3 +25,7 @@
 /* systime (components/systime/Kconfig, defaults) */
 #define CONFIG_SYSTIME_TZ         "UTC"
 #define CONFIG_SYSTIME_NTP_SERVER "pool.ntp.org"
+
+/* net (components/net/Kconfig, defaults) */
+#define CONFIG_NET_CONNECT_TIMEOUT_MS 15000
+#define CONFIG_NET_RETRY_MAX_MS       60000
